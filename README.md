@@ -1,31 +1,42 @@
 # SIP Klinik Pratama Rahayu
 
-Sistem Informasi Pendaftaran Pasien dan Antrean Poliklinik — **satu file `index.html`**
-(HTML + CSS + JavaScript + backend lokal), tanpa server dan tanpa `npm install`.
+Sistem Informasi Pendaftaran Pasien dan Antrean Poliklinik. Tampilan berupa **satu file `index.html`**;
+backend-nya ditulis dalam **TypeScript** (`src/`) dan dikompilasi ke dalam `index.html`. Tanpa server.
 
-## Cara memasang di GitHub Pages
-1. Buat repository baru, unggah `index.html` dan `README.md`.
-2. Buka **Settings → Pages**, pilih *Deploy from a branch*, branch `main`, folder `/ (root)`.
-3. Tunggu satu–dua menit, lalu buka alamat `https://<username>.github.io/<nama-repo>/`.
+## Struktur (10 file)
+| File | Fungsi |
+|---|---|
+| `index.html` | Aplikasi lengkap (HTML + CSS + JS). Hasil build, **siap dipakai langsung** |
+| `src/types.ts` | Tipe data: User, Pasien, Kunjungan, Database, dst. |
+| `src/local-api.ts` | Seluruh logika backend (auth, pendaftaran, antrean, laporan), bertipe `strict` |
+| `scripts/build.mjs` | Mengompilasi `src/local-api.ts` lalu menyisipkannya ke `index.html` |
+| `scripts/smoke-test.ts` | Uji otomatis alur backend |
+| `.github/workflows/deploy.yml` | Build + cek tipe + deploy otomatis ke GitHub Pages |
+| `package.json`, `tsconfig.json`, `.gitignore` | Konfigurasi proyek |
 
-Aplikasi juga bisa langsung dibuka dengan klik dua kali `index.html` di komputer.
+## Cara A — Unggah langsung (tanpa build)
+Unggah semua file ke GitHub, lalu **Settings → Pages → Deploy from a branch → `main` / root**.
+`index.html` sudah berisi hasil kompilasi TypeScript.
+
+## Cara B — Build otomatis lewat GitHub Actions
+**Settings → Pages → Source: GitHub Actions.** Setiap push ke `main` akan menjalankan
+`npm run typecheck` dan `npm run build`, lalu menerbitkan situs.
+
+## Pengembangan lokal
+```bash
+npm install
+npm run typecheck   # cek tipe TypeScript (strict)
+npm test            # uji backend (Node 22.6+)
+npm run build       # kompilasi src/*.ts -> index.html
+```
+Ubah logika backend hanya di `src/local-api.ts`, jangan di dalam blok `BEGIN/END:LOCAL_API` pada `index.html`.
 
 ## Penggunaan pertama
-- Saat pertama dibuka, aplikasi meminta Anda membuat akun **Administrator**.
-- Data awal contoh (Poli Umum/Gigi/KIA, 4 dokter fiktif, jadwal Senin–Sabtu 08:00–14:00)
-  bisa diubah lewat menu **Kelola Poliklinik / Dokter / Jadwal Praktik**.
+Saat pertama dibuka, aplikasi meminta pembuatan akun **Administrator**. Data contoh (3 poli, 4 dokter
+fiktif, jadwal Senin–Sabtu 08:00–14:00) dapat diubah lewat menu admin.
 
-## Yang perlu diketahui
-- Data disimpan di **localStorage browser** yang dipakai. Data tidak ikut berpindah antar
-  komputer/HP, dan **Layar Antrean Publik** hanya menampilkan data dari browser yang sama
-  (misalnya buka layar antrean di tab lain pada komputer loket).
-- Menghapus data situs/riwayat browser akan menghapus semua data. Lakukan backup berkala
-  (cetak laporan PDF dari menu Laporan).
-- Kata sandi di-hash (SHA-256 + salt) di sisi browser. Ini cukup untuk demo/uji coba, tetapi
-  **bukan pengganti keamanan server**. Untuk data pasien sungguhan, gunakan backend server.
-- Font memakai Google Fonts; tanpa internet, tampilan memakai font bawaan sistem.
-
-## Yang dihapus dari proyek asli
-`server.ts`, `vite_config.ts`, `package.json`, `package-lock.json`, `bun.lock`, `tsconfig.json`,
-`metadata.json`, `_env.example`, `_gitignore` — semuanya hanya dibutuhkan untuk server
-Express/SQLite, Vite, dan Gemini yang kini tidak dipakai.
+## Batasan
+- Data disimpan di **localStorage** browser: tidak sinkron antar perangkat, dan Layar Antrean Publik hanya
+  menampilkan data dari browser yang sama. Backup berkala lewat Laporan PDF.
+- Kata sandi di-hash (SHA-256 + salt) di sisi browser: cukup untuk demo, **bukan** pengganti keamanan server.
+- Bagian tampilan (UI) di `index.html` masih JavaScript; yang berbasis TypeScript adalah lapisan backend.

@@ -2096,457 +2096,670 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         return id;
       }
 
-      /* ======================================================================
-         2b. BACKEND LOKAL (PENGGANTI EXPRESS + SQLITE)
-         Seluruh logika server (auth, master data, pendaftaran, antrean,
-         laporan) dijalankan di browser dan disimpan di localStorage.
-         ====================================================================== */
-      var LocalAPI = (function () {
-        var memDb = null;
-        function fail(status, msg) { throw ApiError(msg, status); }
-        function pad(n, w) { return String(n).padStart(w || 2, '0'); }
-        function isoDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-        function today() { return isoDate(new Date()); }
-        function nowStamp() {
-          var d = new Date();
-          return isoDate(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-        }
-        function isoWeekday(s) { var d = new Date(s + 'T00:00:00').getDay(); return d === 0 ? 7 : d; }
-        function validDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s + 'T00:00:00').getTime()); }
-        function str(v) { return String(v == null ? '' : v).trim(); }
-        function flag(v) { return v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0; }
-        function find(arr, id) { id = Number(id); for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i]; return null; }
-        function nextId(db, k) { db.seq[k] = (db.seq[k] || 0) + 1; return db.seq[k]; }
+      /* BEGIN:LOCAL_API — dihasilkan otomatis dari src/local-api.ts oleh `npm run build`. Jangan edit manual. */
+      "use strict";
+      var LocalAPI = (() => {
+        var __defProp = Object.defineProperty;
+        var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+        var __getOwnPropNames = Object.getOwnPropertyNames;
+        var __hasOwnProp = Object.prototype.hasOwnProperty;
+        var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+        var __export = (target, all) => {
+          for (var name in all)
+            __defProp(target, name, { get: all[name], enumerable: true });
+        };
+        var __copyProps = (to, from, except, desc) => {
+          if (from && typeof from === "object" || typeof from === "function") {
+            for (let key of __getOwnPropNames(from))
+              if (!__hasOwnProp.call(to, key) && key !== except)
+                __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+          }
+          return to;
+        };
+        var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+        var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
+        // src/local-api.ts
+        var local_api_exports = {};
+        __export(local_api_exports, {
+          ApiError: () => ApiError,
+          handle: () => handle
+        });
+        var DB_KEY = "sip_klinik_rahayu_db_v1";
+        var ApiError = class extends Error {
+          constructor(message, status) {
+            super(message);
+            __publicField(this, "status");
+            this.name = "ApiError";
+            this.status = status;
+          }
+        };
+        var memDb = null;
+        var fail = (status, msg) => {
+          throw new ApiError(msg, status);
+        };
+        var pad = (n, w = 2) => String(n).padStart(w, "0");
+        var isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        var today = () => isoDate(/* @__PURE__ */ new Date());
+        var nowStamp = () => {
+          const d = /* @__PURE__ */ new Date();
+          return `${isoDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+        };
+        var isoWeekday = (s) => (/* @__PURE__ */ new Date(`${s}T00:00:00`)).getDay() || 7;
+        var validDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN((/* @__PURE__ */ new Date(`${s}T00:00:00`)).getTime());
+        var str = (v) => String(v == null ? "" : v).trim();
+        var flag = (v) => v === true || v === 1 || v === "1" || v === "true" ? 1 : 0;
+        var validPin = (p) => /^\d{4,6}$/.test(String(p != null ? p : ""));
+        var USERNAME_RE = /^[A-Za-z0-9._-]{3,30}$/;
+        var USERNAME_MSG = "Nama wajib diisi dan username 3–30 karakter (huruf, angka, titik, garis).";
+        function find(arr, id) {
+          var _a;
+          const n = Number(id);
+          return (_a = arr.find((x) => x.id === n)) != null ? _a : null;
+        }
+        function nextId(db, k) {
+          db.seq[k] = (db.seq[k] || 0) + 1;
+          return db.seq[k];
+        }
         function seed() {
-          var db = { v: 1, seq: { user: 0, poli: 0, dokter: 0, jadwal: 0, pasien: 0, kunjungan: 0 },
-            users: [], sessions: {}, poliklinik: [], dokter: [], jadwal: [], pasien: [], kunjungan: [] };
-          [['UM', 'Poli Umum'], ['GG', 'Poli Gigi'], ['KIA', 'Poli KIA']].forEach(function (p) {
-            db.poliklinik.push({ id: nextId(db, 'poli'), kode: p[0], nama: p[1], aktif: 1 });
+          const db = {
+            v: 1,
+            seq: { user: 0, poli: 0, dokter: 0, jadwal: 0, pasien: 0, kunjungan: 0 },
+            users: [],
+            sessions: {},
+            poliklinik: [],
+            dokter: [],
+            jadwal: [],
+            pasien: [],
+            kunjungan: []
+          };
+          [["UM", "Poli Umum"], ["GG", "Poli Gigi"], ["KIA", "Poli KIA"]].forEach(([kode, nama]) => {
+            db.poliklinik.push({ id: nextId(db, "poli"), kode, nama, aktif: 1 });
           });
-          [[1, 'dr. Ayu Lestari'], [1, 'dr. Bagus Pratama'], [2, 'drg. Citra Dewi'], [3, 'dr. Dian Kusuma, Sp.OG']].forEach(function (d) {
-            var row = { id: nextId(db, 'dokter'), poliklinik_id: d[0], nama: d[1], no_telepon: '', aktif: 1 };
-            db.dokter.push(row);
-            for (var h = 1; h <= 6; h++) {
-              db.jadwal.push({ id: nextId(db, 'jadwal'), dokter_id: row.id, hari: h, jam_mulai: '08:00', jam_selesai: '14:00' });
+          [[1, "dr. Ayu Lestari"], [1, "dr. Bagus Pratama"], [2, "drg. Citra Dewi"], [3, "dr. Dian Kusuma, Sp.OG"]].forEach(([poli, nama]) => {
+            const d = { id: nextId(db, "dokter"), poliklinik_id: poli, nama, no_telepon: "", aktif: 1 };
+            db.dokter.push(d);
+            for (let hari = 1; hari <= 6; hari++) {
+              db.jadwal.push({ id: nextId(db, "jadwal"), dokter_id: d.id, hari, jam_mulai: "08:00", jam_selesai: "14:00" });
             }
           });
           return db;
         }
+        function save(db) {
+          const s = JSON.stringify(db);
+          memDb = s;
+          try {
+            localStorage.setItem(DB_KEY, s);
+          } catch {
+          }
+        }
         function load() {
           try {
-            var raw = localStorage.getItem(DB_STORAGE_KEY);
+            const raw = localStorage.getItem(DB_KEY);
             if (raw) return JSON.parse(raw);
-          } catch (_) { if (memDb) return JSON.parse(memDb); }
-          var db = seed();
+          } catch {
+            if (memDb) return JSON.parse(memDb);
+          }
+          const db = seed();
           save(db);
           return db;
         }
-        function save(db) {
-          var s = JSON.stringify(db);
-          memDb = s;
-          try { localStorage.setItem(DB_STORAGE_KEY, s); } catch (_) {}
-        }
-
-        /* ---------- keamanan: hash kata sandi & token ---------- */
         function rand(n) {
-          var a = new Uint8Array(n);
-          (window.crypto || window.msCrypto).getRandomValues(a);
-          return Array.prototype.map.call(a, function (b) { return pad(b.toString(16)); }).join('');
+          const a = new Uint8Array(n);
+          window.crypto.getRandomValues(a);
+          return Array.from(a, (b) => pad(b.toString(16))).join("");
         }
         async function hash(secret, salt) {
-          var text = salt + ':' + secret;
-          if (window.crypto && window.crypto.subtle) {
-            var buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-            return Array.prototype.map.call(new Uint8Array(buf), function (b) { return pad(b.toString(16)); }).join('');
+          var _a;
+          const text = `${salt}:${secret}`;
+          if ((_a = window.crypto) == null ? void 0 : _a.subtle) {
+            const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+            return Array.from(new Uint8Array(buf), (b) => pad(b.toString(16))).join("");
           }
-          var h = 5381; for (var i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-          return 'x' + (h >>> 0).toString(16);
+          let h = 5381;
+          for (let i = 0; i < text.length; i++) h = (h << 5) + h + text.charCodeAt(i) | 0;
+          return `x${(h >>> 0).toString(16)}`;
         }
-        async function setSecret(u, field, secret) { u.salt = u.salt || rand(8); u[field] = await hash(secret, u.salt); }
-        function publicUser(u) { return { id: u.id, name: u.name, username: u.username, role: u.role, aktif: u.aktif, has_pin: u.pin_hash ? true : false }; }
+        async function setSecret(u, field, secret) {
+          u.salt = u.salt || rand(8);
+          u[field] = await hash(secret, u.salt);
+        }
+        var publicUser = (u) => ({
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          role: u.role,
+          aktif: u.aktif,
+          has_pin: !!u.pin_hash
+        });
         function newSession(db, user, remember) {
-          var now = Date.now();
-          Object.keys(db.sessions).forEach(function (t) { if (db.sessions[t].exp < now) delete db.sessions[t]; });
-          var token = rand(24);
+          const now = Date.now();
+          Object.keys(db.sessions).forEach((t) => {
+            if (db.sessions[t].exp < now) delete db.sessions[t];
+          });
+          const token = rand(24);
           db.sessions[token] = { uid: user.id, exp: now + (remember ? 30 * 864e5 : 12 * 36e5) };
           return token;
         }
         function sessionUser(db, token) {
-          var s = token && db.sessions[token];
+          const s = token ? db.sessions[token] : void 0;
           if (!s || s.exp < Date.now()) return null;
-          var u = find(db.users, s.uid);
+          const u = find(db.users, s.uid);
           return u && u.aktif === 1 ? u : null;
         }
-        function validPin(p) { return /^\d{4,6}$/.test(p || ''); }
-
-        /* ---------- helper data ---------- */
         function enrich(db, v) {
-          var p = find(db.pasien, v.pasien_id) || {}, po = find(db.poliklinik, v.poliklinik_id) || {}, d = find(db.dokter, v.dokter_id) || {};
-          return Object.assign({}, v, {
-            no_rm: p.no_rm, nama_pasien: p.nama, nik: p.nik, jenis_kelamin: p.jenis_kelamin,
-            poliklinik_kode: po.kode, poliklinik_nama: po.nama, dokter_nama: d.nama
-          });
+          const p = find(db.pasien, v.pasien_id), po = find(db.poliklinik, v.poliklinik_id), d = find(db.dokter, v.dokter_id);
+          return {
+            ...v,
+            no_rm: p == null ? void 0 : p.no_rm,
+            nama_pasien: p == null ? void 0 : p.nama,
+            nik: p == null ? void 0 : p.nik,
+            jenis_kelamin: p == null ? void 0 : p.jenis_kelamin,
+            poliklinik_kode: po == null ? void 0 : po.kode,
+            poliklinik_nama: po == null ? void 0 : po.nama,
+            dokter_nama: d == null ? void 0 : d.nama
+          };
         }
         function counters(db, tgl, poliId) {
-          var urut = 0, urutPoli = 0;
-          db.kunjungan.forEach(function (v) {
+          let urut = 0, urutPoli = 0;
+          db.kunjungan.forEach((v) => {
             if (v.tanggal_kunjungan !== tgl) return;
             urut = Math.max(urut, v.urutan_harian);
             if (v.poliklinik_id === Number(poliId)) urutPoli = Math.max(urutPoli, v.urutan_poli);
           });
           return { urut: urut + 1, urutPoli: urutPoli + 1 };
         }
-        function noKunjungan(tgl, urut) { return tgl.replace(/-/g, '') + '-' + pad(urut, 3); }
-        function noRm(n) { return 'RM-' + pad(n, 6); }
+        var noKunjungan = (tgl, urut) => `${tgl.replace(/-/g, "")}-${pad(urut, 3)}`;
+        var noRm = (n) => `RM-${pad(n, 6)}`;
         function makeStats(rows) {
-          var s = { total: 0, baru: 0, lama: 0, umum: 0, bpjs: 0, selesai: 0 };
-          rows.forEach(function (v) {
-            s.total++; s[v.jenis_pasien === 'baru' ? 'baru' : 'lama']++; s[v.jenis_penjamin === 'bpjs' ? 'bpjs' : 'umum']++;
-            if (v.status === 'selesai') s.selesai++;
+          const s = { total: 0, baru: 0, lama: 0, umum: 0, bpjs: 0, selesai: 0 };
+          rows.forEach((v) => {
+            s.total++;
+            s[v.jenis_pasien === "baru" ? "baru" : "lama"]++;
+            s[v.jenis_penjamin === "bpjs" ? "bpjs" : "umum"]++;
+            if (v.status === "selesai") s.selesai++;
           });
           return s;
         }
         function filterVisits(db, f, tgl1, tgl2) {
-          var q = str(f.q).toLowerCase();
-          return db.kunjungan.filter(function (v) {
+          const q = str(f.q).toLowerCase();
+          return db.kunjungan.filter((v) => {
             if (v.tanggal_kunjungan < tgl1 || v.tanggal_kunjungan > tgl2) return false;
             if (f.poliklinik_id && v.poliklinik_id !== Number(f.poliklinik_id)) return false;
             if (f.jenis_pasien && v.jenis_pasien !== f.jenis_pasien) return false;
             if (f.jenis_penjamin && v.jenis_penjamin !== f.jenis_penjamin) return false;
             if (f.status && v.status !== f.status) return false;
             return true;
-          }).map(function (v) { return enrich(db, v); }).filter(function (v) {
-            if (!q) return true;
-            return [v.nama_pasien, v.no_rm, v.nik, v.no_bpjs, v.nomor_antrean, v.no_kunjungan].some(function (x) {
-              return String(x || '').toLowerCase().indexOf(q) !== -1;
-            });
-          }).sort(function (a, b) {
-            return a.tanggal_kunjungan === b.tanggal_kunjungan ? a.urutan_harian - b.urutan_harian : (a.tanggal_kunjungan < b.tanggal_kunjungan ? -1 : 1);
-          });
+          }).map((v) => enrich(db, v)).filter((v) => !q || [v.nama_pasien, v.no_rm, v.nik, v.no_bpjs, v.nomor_antrean, v.no_kunjungan].some((x) => String(x != null ? x : "").toLowerCase().includes(q))).sort((a, b) => a.tanggal_kunjungan === b.tanggal_kunjungan ? a.urutan_harian - b.urutan_harian : a.tanggal_kunjungan < b.tanggal_kunjungan ? -1 : 1);
         }
         function weekLabel(s) {
-          var d = new Date(s + 'T00:00:00'); var day = d.getDay() || 7;
-          d.setDate(d.getDate() + 4 - day);
-          var y0 = new Date(d.getFullYear(), 0, 1);
-          return d.getFullYear() + '-W' + pad(Math.ceil(((d - y0) / 864e5 + 1) / 7));
+          const d = /* @__PURE__ */ new Date(`${s}T00:00:00`);
+          d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+          const y0 = new Date(d.getFullYear(), 0, 1);
+          return `${d.getFullYear()}-W${pad(Math.ceil(((d.getTime() - y0.getTime()) / 864e5 + 1) / 7))}`;
         }
-
-        /* ---------- pendaftaran kunjungan ---------- */
         function createVisit(db, pasien, b, jenis) {
-          var poli = find(db.poliklinik, b.poliklinik_id), dok = find(db.dokter, b.dokter_id), tgl = str(b.tanggal_kunjungan);
-          if (!poli || poli.aktif !== 1) fail(400, 'Poliklinik tidak valid atau tidak aktif.');
-          if (!dok || dok.aktif !== 1 || dok.poliklinik_id !== poli.id) fail(400, 'Dokter tidak valid untuk poliklinik yang dipilih.');
-          if (!validDate(tgl)) fail(400, 'Tanggal kunjungan tidak valid.');
-          if (tgl < today()) fail(400, 'Tanggal kunjungan tidak boleh sebelum hari ini.');
-          var hari = isoWeekday(tgl);
-          if (!db.jadwal.some(function (j) { return j.dokter_id === dok.id && j.hari === hari; })) fail(400, 'Dokter tidak memiliki jadwal praktik pada tanggal tersebut.');
-          var pen = b.jenis_penjamin === 'bpjs' ? 'bpjs' : 'umum', bpjs = str(b.no_bpjs), ruj = str(b.no_rujukan);
-          if (pen === 'bpjs') {
-            if (!/^\d{13}$/.test(bpjs)) fail(400, 'Nomor Kartu BPJS harus terdiri dari tepat 13 digit angka.');
-            if (!ruj) fail(400, 'Nomor rujukan wajib diisi untuk pasien BPJS.');
+          const poli = find(db.poliklinik, b.poliklinik_id), dok = find(db.dokter, b.dokter_id), tgl = str(b.tanggal_kunjungan);
+          if (!poli || poli.aktif !== 1) fail(400, "Poliklinik tidak valid atau tidak aktif.");
+          if (!dok || dok.aktif !== 1 || dok.poliklinik_id !== poli.id) fail(400, "Dokter tidak valid untuk poliklinik yang dipilih.");
+          if (!validDate(tgl)) fail(400, "Tanggal kunjungan tidak valid.");
+          if (tgl < today()) fail(400, "Tanggal kunjungan tidak boleh sebelum hari ini.");
+          const hari = isoWeekday(tgl);
+          if (!db.jadwal.some((j) => j.dokter_id === dok.id && j.hari === hari)) {
+            fail(400, "Dokter tidak memiliki jadwal praktik pada tanggal tersebut.");
+          }
+          const pen = b.jenis_penjamin === "bpjs" ? "bpjs" : "umum";
+          const bpjs = str(b.no_bpjs), ruj = str(b.no_rujukan);
+          if (pen === "bpjs") {
+            if (!/^\d{13}$/.test(bpjs)) fail(400, "Nomor Kartu BPJS harus terdiri dari tepat 13 digit angka.");
+            if (!ruj) fail(400, "Nomor rujukan wajib diisi untuk pasien BPJS.");
             pasien.no_bpjs = bpjs;
           }
-          if (db.kunjungan.some(function (v) { return v.pasien_id === pasien.id && v.tanggal_kunjungan === tgl && v.poliklinik_id === poli.id; })) {
-            fail(409, 'Pasien sudah terdaftar pada poliklinik dan tanggal yang sama.');
+          if (db.kunjungan.some((v2) => v2.pasien_id === pasien.id && v2.tanggal_kunjungan === tgl && v2.poliklinik_id === poli.id)) {
+            fail(409, "Pasien sudah terdaftar pada poliklinik dan tanggal yang sama.");
           }
-          var c = counters(db, tgl, poli.id);
-          var v = {
-            id: nextId(db, 'kunjungan'), pasien_id: pasien.id, poliklinik_id: poli.id, dokter_id: dok.id, tanggal_kunjungan: tgl,
-            urutan_harian: c.urut, urutan_poli: c.urutPoli, no_kunjungan: noKunjungan(tgl, c.urut),
-            nomor_antrean: poli.kode + '-' + pad(c.urutPoli, 3), jenis_pasien: jenis, jenis_penjamin: pen,
-            no_bpjs: pen === 'bpjs' ? bpjs : null, no_rujukan: pen === 'bpjs' ? ruj : null,
-            status: 'menunggu', waktu_dipanggil: null, waktu_selesai: null, created_at: nowStamp()
+          const c = counters(db, tgl, poli.id);
+          const v = {
+            id: nextId(db, "kunjungan"),
+            pasien_id: pasien.id,
+            poliklinik_id: poli.id,
+            dokter_id: dok.id,
+            tanggal_kunjungan: tgl,
+            urutan_harian: c.urut,
+            urutan_poli: c.urutPoli,
+            no_kunjungan: noKunjungan(tgl, c.urut),
+            nomor_antrean: `${poli.kode}-${pad(c.urutPoli, 3)}`,
+            jenis_pasien: jenis,
+            jenis_penjamin: pen,
+            no_bpjs: pen === "bpjs" ? bpjs : null,
+            no_rujukan: pen === "bpjs" ? ruj : null,
+            status: "menunggu",
+            waktu_dipanggil: null,
+            waktu_selesai: null,
+            created_at: nowStamp()
           };
           db.kunjungan.push(v);
           return enrich(db, v);
         }
         function checkPasien(db, b, selfId) {
-          var nik = str(b.nik), nama = str(b.nama);
-          if (!nama) fail(400, 'Nama pasien wajib diisi.');
-          if (!/^\d{16}$/.test(nik)) fail(400, 'NIK harus terdiri dari tepat 16 digit angka.');
-          if (!validDate(b.tanggal_lahir) || b.tanggal_lahir > today()) fail(400, 'Tanggal lahir tidak valid.');
-          if (b.jenis_kelamin !== 'L' && b.jenis_kelamin !== 'P') fail(400, 'Jenis kelamin tidak valid.');
-          if (db.pasien.some(function (p) { return p.nik === nik && p.id !== selfId; })) fail(409, 'NIK sudah terdaftar atas nama pasien lain.');
+          const nik = str(b.nik), nama = str(b.nama);
+          if (!nama) fail(400, "Nama pasien wajib diisi.");
+          if (!/^\d{16}$/.test(nik)) fail(400, "NIK harus terdiri dari tepat 16 digit angka.");
+          if (!validDate(b.tanggal_lahir) || b.tanggal_lahir > today()) fail(400, "Tanggal lahir tidak valid.");
+          if (b.jenis_kelamin !== "L" && b.jenis_kelamin !== "P") fail(400, "Jenis kelamin tidak valid.");
+          if (db.pasien.some((p) => p.nik === nik && p.id !== selfId)) fail(409, "NIK sudah terdaftar atas nama pasien lain.");
           return {
-            nik: nik, nama: nama, tempat_lahir: str(b.tempat_lahir), tanggal_lahir: b.tanggal_lahir, jenis_kelamin: b.jenis_kelamin,
-            no_telepon: str(b.no_telepon), alamat: str(b.alamat)
+            nik,
+            nama,
+            tempat_lahir: str(b.tempat_lahir),
+            tanggal_lahir: b.tanggal_lahir,
+            jenis_kelamin: b.jenis_kelamin,
+            no_telepon: str(b.no_telepon),
+            alamat: str(b.alamat)
           };
         }
-
-        /* ---------- antrean ---------- */
         function queueAction(db, id, action) {
-          var v = find(db.kunjungan, id);
-          if (!v) fail(404, 'Data antrean tidak ditemukan.');
-          if (action === 'panggil') {
-            if (v.status !== 'menunggu') fail(409, 'Hanya antrean berstatus menunggu yang dapat dipanggil.');
-            v.status = 'dipanggil'; v.waktu_dipanggil = nowStamp();
-          } else if (action === 'panggil-ulang') {
-            if (v.status !== 'dipanggil') fail(409, 'Antrean ini tidak sedang dalam status dipanggil.');
+          const v = find(db.kunjungan, id);
+          if (!v) return fail(404, "Data antrean tidak ditemukan.");
+          if (action === "panggil") {
+            if (v.status !== "menunggu") fail(409, "Hanya antrean berstatus menunggu yang dapat dipanggil.");
+            v.status = "dipanggil";
             v.waktu_dipanggil = nowStamp();
-          } else if (action === 'selesai') {
-            if (v.status !== 'dipanggil') fail(409, 'Hanya antrean yang sedang dipanggil yang dapat diselesaikan.');
-            v.status = 'selesai'; v.waktu_selesai = nowStamp();
-          } else if (action === 'kembalikan') {
-            if (v.status !== 'dipanggil') fail(409, 'Hanya antrean yang sedang dipanggil yang dapat dikembalikan.');
-            v.status = 'menunggu'; v.waktu_dipanggil = null;
+          } else if (action === "panggil-ulang") {
+            if (v.status !== "dipanggil") fail(409, "Antrean ini tidak sedang dalam status dipanggil.");
+            v.waktu_dipanggil = nowStamp();
+          } else if (action === "selesai") {
+            if (v.status !== "dipanggil") fail(409, "Hanya antrean yang sedang dipanggil yang dapat diselesaikan.");
+            v.status = "selesai";
+            v.waktu_selesai = nowStamp();
+          } else {
+            if (v.status !== "dipanggil") fail(409, "Hanya antrean yang sedang dipanggil yang dapat dikembalikan.");
+            v.status = "menunggu";
+            v.waktu_dipanggil = null;
           }
           return { antrean: enrich(db, v) };
         }
-
-        /* ---------- router utama ---------- */
+        var byPoli = (a, b) => a.urutan_poli - b.urutan_poli;
+        var count = (rows, s) => rows.filter((v) => v.status === s).length;
+        var emptyIfNone = (poli) => poli || "";
         async function handle(method, rawPath, body, token) {
-          var u = new URL(rawPath, 'http://local'), path = u.pathname.replace(/\/+$/, ''), q = {};
-          u.searchParams.forEach(function (v, k) { q[k] = v; });
-          body = body || {};
-          var db = load(), m, user;
-
-          /* -- publik -- */
-          if (path === '/auth/setup-status') return { needsAdminSetup: !db.users.some(function (x) { return x.role === 'admin'; }) };
-          if (path === '/auth/profiles') {
-            return { profiles: db.users.filter(function (x) { return x.aktif === 1; }).map(function (x) {
-              return { username: x.username, name: x.name, role: x.role, has_pin: x.pin_hash ? true : false };
-            }) };
+          var _a, _b, _c;
+          const u = new URL(rawPath, "http://local");
+          const path = u.pathname.replace(/\/+$/, "");
+          const q = {};
+          u.searchParams.forEach((v, k) => {
+            q[k] = v;
+          });
+          const b = body || {};
+          const db = load();
+          let m;
+          if (path === "/auth/setup-status") return { needsAdminSetup: !db.users.some((x) => x.role === "admin") };
+          if (path === "/auth/profiles") {
+            return { profiles: db.users.filter((x) => x.aktif === 1).map((x) => ({ username: x.username, name: x.name, role: x.role, has_pin: !!x.pin_hash })) };
           }
-          if (path === '/auth/setup-admin' && method === 'POST') {
-            if (db.users.some(function (x) { return x.role === 'admin'; })) fail(403, 'Akun Administrator sudah pernah dibuat.');
-            var an = str(body.name), au = str(body.username);
-            if (!an || !/^[A-Za-z0-9._-]{3,30}$/.test(au)) fail(400, 'Nama wajib diisi dan username 3–30 karakter (huruf, angka, titik, garis).');
-            if (str(body.password).length < 6) fail(400, 'Kata sandi minimal 6 karakter.');
-            if (body.pin && !validPin(body.pin)) fail(400, 'PIN cepat harus 4 sampai 6 digit angka.');
-            var admin = { id: nextId(db, 'user'), name: an, username: au, role: 'admin', aktif: 1 };
-            await setSecret(admin, 'pass_hash', body.password);
-            if (body.pin) await setSecret(admin, 'pin_hash', body.pin);
+          if (path === "/auth/setup-admin" && method === "POST") {
+            if (db.users.some((x) => x.role === "admin")) fail(403, "Akun Administrator sudah pernah dibuat.");
+            const name = str(b.name), username = str(b.username);
+            if (!name || !USERNAME_RE.test(username)) fail(400, USERNAME_MSG);
+            if (str(b.password).length < 6) fail(400, "Kata sandi minimal 6 karakter.");
+            if (b.pin && !validPin(b.pin)) fail(400, "PIN cepat harus 4 sampai 6 digit angka.");
+            const admin = { id: nextId(db, "user"), name, username, role: "admin", aktif: 1 };
+            await setSecret(admin, "pass_hash", b.password);
+            if (b.pin) await setSecret(admin, "pin_hash", b.pin);
             db.users.push(admin);
-            var tk = newSession(db, admin, true); save(db);
+            const tk = newSession(db, admin, true);
+            save(db);
             return { token: tk, user: publicUser(admin) };
           }
-          if ((path === '/auth/login' || path === '/auth/pin-login') && method === 'POST') {
-            var isPin = path === '/auth/pin-login', lu = db.users.find(function (x) { return x.username.toLowerCase() === str(body.username).toLowerCase(); });
-            var field = isPin ? 'pin_hash' : 'pass_hash';
-            var ok = lu && lu.aktif === 1 && lu[field] && (await hash(isPin ? str(body.pin) : String(body.password || ''), lu.salt)) === lu[field];
-            if (!ok) fail(401, isPin ? 'Username atau PIN salah.' : 'Username atau kata sandi salah.');
-            var tk2 = newSession(db, lu, !!body.rememberMe); save(db);
-            return { token: tk2, user: publicUser(lu) };
+          if ((path === "/auth/login" || path === "/auth/pin-login") && method === "POST") {
+            const isPin = path === "/auth/pin-login";
+            const lu = db.users.find((x) => x.username.toLowerCase() === str(b.username).toLowerCase());
+            const field = isPin ? "pin_hash" : "pass_hash";
+            const ok = !!lu && lu.aktif === 1 && !!lu[field] && await hash(isPin ? str(b.pin) : String((_a = b.password) != null ? _a : ""), (_b = lu.salt) != null ? _b : "") === lu[field];
+            if (!ok || !lu) return fail(401, isPin ? "Username atau PIN salah." : "Username atau kata sandi salah.");
+            const tk = newSession(db, lu, !!b.rememberMe);
+            save(db);
+            return { token: tk, user: publicUser(lu) };
           }
-          if (path === '/auth/logout') { if (token && db.sessions[token]) { delete db.sessions[token]; save(db); } return { ok: true }; }
-          if (path === '/public/antrean') {
-            var t0 = today();
-            return { tanggal: t0, poliklinik: db.poliklinik.filter(function (p) { return p.aktif === 1; }).map(function (p) {
-              var rows = db.kunjungan.filter(function (v) { return v.poliklinik_id === p.id && v.tanggal_kunjungan === t0; });
-              var called = rows.filter(function (v) { return v.status === 'dipanggil'; }).sort(function (a, b) { return a.waktu_dipanggil < b.waktu_dipanggil ? 1 : -1; })[0];
-              return { id: p.id, kode: p.kode, nama: p.nama, sedang_dipanggil: called ? called.nomor_antrean : null,
-                antrean_berikutnya: rows.filter(function (v) { return v.status === 'menunggu'; }).sort(function (a, b) { return a.urutan_poli - b.urutan_poli; }).slice(0, 5).map(function (v) { return v.nomor_antrean; }) };
-            }) };
+          if (path === "/auth/logout") {
+            if (token && db.sessions[token]) {
+              delete db.sessions[token];
+              save(db);
+            }
+            return { ok: true };
           }
-
-          /* -- wajib login -- */
-          user = sessionUser(db, token);
-          if (!user) fail(401, 'Sesi telah berakhir atau tidak valid. Silakan login kembali.');
-          if (path === '/auth/me') return { user: publicUser(user), token: token };
-          if (path === '/auth/me/pin' && method === 'PUT') {
-            if (body.pin === null) delete user.pin_hash;
-            else { if (!validPin(body.pin)) fail(400, 'PIN cepat harus 4 sampai 6 digit angka.'); await setSecret(user, 'pin_hash', body.pin); }
-            save(db); return { user: publicUser(user) };
+          if (path === "/public/antrean") {
+            const t0 = today();
+            return {
+              tanggal: t0,
+              poliklinik: db.poliklinik.filter((p) => p.aktif === 1).map((p) => {
+                const rows = db.kunjungan.filter((v) => v.poliklinik_id === p.id && v.tanggal_kunjungan === t0);
+                const called = rows.filter((v) => v.status === "dipanggil").sort((a, c) => {
+                  var _a2, _b2;
+                  return ((_a2 = a.waktu_dipanggil) != null ? _a2 : "") < ((_b2 = c.waktu_dipanggil) != null ? _b2 : "") ? 1 : -1;
+                })[0];
+                return {
+                  id: p.id,
+                  kode: p.kode,
+                  nama: p.nama,
+                  sedang_dipanggil: called ? called.nomor_antrean : null,
+                  antrean_berikutnya: rows.filter((v) => v.status === "menunggu").sort(byPoli).slice(0, 5).map((v) => v.nomor_antrean)
+                };
+              })
+            };
           }
-          if (/^\/(users|poliklinik|dokter|jadwal|laporan)(\/|$)/.test(path) && user.role !== 'admin') fail(403, 'Akses ditolak. Menu ini hanya untuk Administrator.');
-
-          if (path === '/dashboard') {
-            var t1 = today(), rows1 = db.kunjungan.filter(function (v) { return v.tanggal_kunjungan === t1; }), st = makeStats(rows1);
-            var cnt = function (s) { return rows1.filter(function (v) { return v.status === s; }).length; };
-            return { tanggal: t1,
-              kpi: { total_hari_ini: st.total, baru_hari_ini: st.baru, lama_hari_ini: st.lama, umum_hari_ini: st.umum, bpjs_hari_ini: st.bpjs,
-                antrean_menunggu: cnt('menunggu'), antrean_dipanggil: cnt('dipanggil'), antrean_selesai: cnt('selesai'),
-                total_pasien: db.pasien.length, total_dokter: db.dokter.filter(function (d) { return d.aktif === 1; }).length,
-                total_petugas: db.users.filter(function (x) { return x.role === 'petugas' && x.aktif === 1; }).length },
-              per_poliklinik: db.poliklinik.filter(function (p) { return p.aktif === 1; }).map(function (p) {
-                var r = rows1.filter(function (v) { return v.poliklinik_id === p.id; });
-                var c = function (s) { return r.filter(function (v) { return v.status === s; }).length; };
-                return { id: p.id, kode: p.kode, nama: p.nama, menunggu: c('menunggu'), dipanggil: c('dipanggil'), selesai: c('selesai'), total: r.length };
+          const user = sessionUser(db, token);
+          if (!user) return fail(401, "Sesi telah berakhir atau tidak valid. Silakan login kembali.");
+          if (path === "/auth/me") return { user: publicUser(user), token };
+          if (path === "/auth/me/pin" && method === "PUT") {
+            if (b.pin === null) delete user.pin_hash;
+            else {
+              if (!validPin(b.pin)) fail(400, "PIN cepat harus 4 sampai 6 digit angka.");
+              await setSecret(user, "pin_hash", String(b.pin));
+            }
+            save(db);
+            return { user: publicUser(user) };
+          }
+          if (/^\/(users|poliklinik|dokter|jadwal|laporan)(\/|$)/.test(path) && user.role !== "admin") {
+            fail(403, "Akses ditolak. Menu ini hanya untuk Administrator.");
+          }
+          if (path === "/dashboard") {
+            const t1 = today();
+            const rows = db.kunjungan.filter((v) => v.tanggal_kunjungan === t1);
+            const st = makeStats(rows);
+            return {
+              tanggal: t1,
+              kpi: {
+                total_hari_ini: st.total,
+                baru_hari_ini: st.baru,
+                lama_hari_ini: st.lama,
+                umum_hari_ini: st.umum,
+                bpjs_hari_ini: st.bpjs,
+                antrean_menunggu: count(rows, "menunggu"),
+                antrean_dipanggil: count(rows, "dipanggil"),
+                antrean_selesai: count(rows, "selesai"),
+                total_pasien: db.pasien.length,
+                total_dokter: db.dokter.filter((d) => d.aktif === 1).length,
+                total_petugas: db.users.filter((x) => x.role === "petugas" && x.aktif === 1).length
+              },
+              per_poliklinik: db.poliklinik.filter((p) => p.aktif === 1).map((p) => {
+                const r = rows.filter((v) => v.poliklinik_id === p.id);
+                return { id: p.id, kode: p.kode, nama: p.nama, menunggu: count(r, "menunggu"), dipanggil: count(r, "dipanggil"), selesai: count(r, "selesai"), total: r.length };
               }),
-              recent_registrations: rows1.slice().sort(function (a, b) { return b.id - a.id; }).slice(0, 8).map(function (v) { return enrich(db, v); }) };
+              recent_registrations: rows.slice().sort((a, c) => c.id - a.id).slice(0, 8).map((v) => enrich(db, v))
+            };
           }
-          if (path === '/master/poliklinik') return { poliklinik: db.poliklinik.filter(function (p) { return p.aktif === 1; }) };
-          if (path === '/master/dokter-praktik') {
-            var hr = validDate(q.tanggal) ? isoWeekday(q.tanggal) : null;
-            var list = !hr ? [] : db.dokter.filter(function (d) { return d.aktif === 1 && d.poliklinik_id === Number(q.poliklinik_id); }).map(function (d) {
-              var j = db.jadwal.filter(function (x) { return x.dokter_id === d.id && x.hari === hr; }).sort(function (a, b) { return a.jam_mulai < b.jam_mulai ? -1 : 1; })[0];
+          if (path === "/master/poliklinik") return { poliklinik: db.poliklinik.filter((p) => p.aktif === 1) };
+          if (path === "/master/dokter-praktik") {
+            const hr = validDate(q.tanggal) ? isoWeekday(q.tanggal) : null;
+            const dokter = !hr ? [] : db.dokter.filter((d) => d.aktif === 1 && d.poliklinik_id === Number(q.poliklinik_id)).map((d) => {
+              const j = db.jadwal.filter((x) => x.dokter_id === d.id && x.hari === hr).sort((a, c) => a.jam_mulai < c.jam_mulai ? -1 : 1)[0];
               return j ? { id: d.id, nama: d.nama, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai } : null;
-            }).filter(Boolean);
-            return { dokter: list, hari: hr };
+            }).filter((x) => x !== null);
+            return { dokter, hari: hr };
           }
-          if (path === '/pendaftaran/hari-ini') {
-            var tg = validDate(q.tanggal) ? q.tanggal : today(), cc = counters(db, tg, 0);
-            return { pendaftaran: db.kunjungan.filter(function (v) { return v.tanggal_kunjungan === tg; }).sort(function (a, b) { return a.urutan_harian - b.urutan_harian; }).map(function (v) { return enrich(db, v); }),
-              next_urutan_harian: cc.urut, next_no_kunjungan: noKunjungan(tg, cc.urut), next_no_rm: noRm(db.seq.pasien + 1) };
+          if (path === "/pendaftaran/hari-ini") {
+            const tg = validDate(q.tanggal) ? q.tanggal : today();
+            const cc = counters(db, tg, 0);
+            return {
+              pendaftaran: db.kunjungan.filter((v) => v.tanggal_kunjungan === tg).sort((a, c) => a.urutan_harian - c.urutan_harian).map((v) => enrich(db, v)),
+              next_urutan_harian: cc.urut,
+              next_no_kunjungan: noKunjungan(tg, cc.urut),
+              next_no_rm: noRm(db.seq.pasien + 1)
+            };
           }
-          if (path === '/pendaftaran/pasien-baru' && method === 'POST') {
-            var data = checkPasien(db, body, 0), pb = Object.assign({ id: nextId(db, 'pasien'), no_bpjs: null, created_at: nowStamp() }, data);
-            pb.no_rm = noRm(pb.id);
+          if (path === "/pendaftaran/pasien-baru" && method === "POST") {
+            const data = checkPasien(db, b, 0);
+            const id = nextId(db, "pasien");
+            const pb = { id, no_rm: noRm(id), no_bpjs: null, created_at: nowStamp(), ...data };
             db.pasien.push(pb);
-            try { var rec = createVisit(db, pb, body, 'baru'); save(db); return { pendaftaran: rec }; }
-            catch (e) { throw e; }
+            const pendaftaran = createVisit(db, pb, b, "baru");
+            save(db);
+            return { pendaftaran };
           }
-          if (path === '/pendaftaran/pasien-lama' && method === 'POST') {
-            var pl = find(db.pasien, body.pasien_id);
-            if (!pl) fail(404, 'Data pasien tidak ditemukan.');
-            var rec2 = createVisit(db, pl, body, 'lama'); save(db); return { pendaftaran: rec2 };
+          if (path === "/pendaftaran/pasien-lama" && method === "POST") {
+            const pl = find(db.pasien, b.pasien_id);
+            if (!pl) fail(404, "Data pasien tidak ditemukan.");
+            const pendaftaran = createVisit(db, pl, b, "lama");
+            save(db);
+            return { pendaftaran };
           }
-          if ((m = path.match(/^\/pendaftaran\/(\d+)$/)) && method === 'DELETE') {
-            var dv = find(db.kunjungan, m[1]);
-            if (!dv) fail(404, 'Data pendaftaran tidak ditemukan.');
-            if (dv.status !== 'menunggu') fail(409, 'Hanya pendaftaran berstatus menunggu yang dapat dibatalkan.');
-            db.kunjungan = db.kunjungan.filter(function (v) { return v.id !== dv.id; }); save(db);
+          if ((m = path.match(/^\/pendaftaran\/(\d+)$/)) && method === "DELETE") {
+            const dv = find(db.kunjungan, m[1]);
+            if (!dv) return fail(404, "Data pendaftaran tidak ditemukan.");
+            if (dv.status !== "menunggu") fail(409, "Hanya pendaftaran berstatus menunggu yang dapat dibatalkan.");
+            db.kunjungan = db.kunjungan.filter((v) => v.id !== dv.id);
+            save(db);
             return { nomor_antrean: dv.nomor_antrean };
           }
-
-          /* -- pasien -- */
-          if (path === '/pasien' && method === 'GET') {
-            var qq = str(q.q).toLowerCase();
-            var res = db.pasien.filter(function (p) {
-              return !qq || [p.nama, p.no_rm, p.nik, p.no_bpjs].some(function (x) { return String(x || '').toLowerCase().indexOf(qq) !== -1; });
-            }).sort(function (a, b) { return b.id - a.id; }).slice(0, 200);
-            return { pasien: res };
+          if (path === "/pasien" && method === "GET") {
+            const qq = str(q.q).toLowerCase();
+            return {
+              pasien: db.pasien.filter((p) => !qq || [p.nama, p.no_rm, p.nik, p.no_bpjs].some((x) => String(x != null ? x : "").toLowerCase().includes(qq))).sort((a, c) => c.id - a.id).slice(0, 200)
+            };
           }
-          if ((m = path.match(/^\/pasien\/(\d+)$/)) && method === 'PUT') {
-            var ep = find(db.pasien, m[1]);
-            if (!ep) fail(404, 'Data pasien tidak ditemukan.');
-            var nd = checkPasien(db, body, ep.id), nb = str(body.no_bpjs);
-            if (nb && !/^\d{13}$/.test(nb)) fail(400, 'Nomor Kartu BPJS harus terdiri dari tepat 13 digit angka.');
-            Object.assign(ep, nd, { no_bpjs: nb || null }); save(db); return { pasien: ep };
+          if ((m = path.match(/^\/pasien\/(\d+)$/)) && method === "PUT") {
+            const ep = find(db.pasien, m[1]);
+            if (!ep) return fail(404, "Data pasien tidak ditemukan.");
+            const nd = checkPasien(db, b, ep.id), nb = str(b.no_bpjs);
+            if (nb && !/^\d{13}$/.test(nb)) fail(400, "Nomor Kartu BPJS harus terdiri dari tepat 13 digit angka.");
+            Object.assign(ep, nd, { no_bpjs: nb || null });
+            save(db);
+            return { pasien: ep };
           }
-          if ((m = path.match(/^\/pasien\/(\d+)\/riwayat$/))) {
-            var rp = find(db.pasien, m[1]);
-            if (!rp) fail(404, 'Data pasien tidak ditemukan.');
-            var hist = db.kunjungan.filter(function (v) { return v.pasien_id === rp.id; }).sort(function (a, b) { return a.tanggal_kunjungan === b.tanggal_kunjungan ? b.id - a.id : (a.tanggal_kunjungan < b.tanggal_kunjungan ? 1 : -1); }).map(function (v) { return enrich(db, v); });
-            return { pasien: rp, total_kunjungan: hist.length, kunjungan: hist };
+          if (m = path.match(/^\/pasien\/(\d+)\/riwayat$/)) {
+            const rp = find(db.pasien, m[1]);
+            if (!rp) return fail(404, "Data pasien tidak ditemukan.");
+            const kunjungan = db.kunjungan.filter((v) => v.pasien_id === rp.id).sort((a, c) => a.tanggal_kunjungan === c.tanggal_kunjungan ? c.id - a.id : a.tanggal_kunjungan < c.tanggal_kunjungan ? 1 : -1).map((v) => enrich(db, v));
+            return { pasien: rp, total_kunjungan: kunjungan.length, kunjungan };
           }
-
-          /* -- antrean -- */
-          if (path === '/antrean' && method === 'GET') {
-            var apo = find(db.poliklinik, q.poliklinik_id);
-            if (!apo) fail(404, 'Poliklinik tidak ditemukan.');
-            var at = validDate(q.tanggal) ? q.tanggal : today();
-            var items = db.kunjungan.filter(function (v) { return v.poliklinik_id === apo.id && v.tanggal_kunjungan === at; }).sort(function (a, b) { return a.urutan_poli - b.urutan_poli; }).map(function (v) { return enrich(db, v); });
-            var act = items.filter(function (v) { return v.status === 'dipanggil'; }).sort(function (a, b) { return a.waktu_dipanggil < b.waktu_dipanggil ? 1 : -1; })[0] || null;
-            return { poliklinik: { id: apo.id, kode: apo.kode, nama: apo.nama }, tanggal: at, daftar_antrean: items,
-              jumlah_menunggu: items.filter(function (v) { return v.status === 'menunggu'; }).length,
-              jumlah_selesai: items.filter(function (v) { return v.status === 'selesai'; }).length, sedang_dipanggil: act };
+          if (path === "/antrean" && method === "GET") {
+            const apo = find(db.poliklinik, q.poliklinik_id);
+            if (!apo) return fail(404, "Poliklinik tidak ditemukan.");
+            const at = validDate(q.tanggal) ? q.tanggal : today();
+            const items = db.kunjungan.filter((v) => v.poliklinik_id === apo.id && v.tanggal_kunjungan === at).sort(byPoli).map((v) => enrich(db, v));
+            const act = (_c = items.filter((v) => v.status === "dipanggil").sort((a, c) => {
+              var _a2, _b2;
+              return ((_a2 = a.waktu_dipanggil) != null ? _a2 : "") < ((_b2 = c.waktu_dipanggil) != null ? _b2 : "") ? 1 : -1;
+            })[0]) != null ? _c : null;
+            return {
+              poliklinik: { id: apo.id, kode: apo.kode, nama: apo.nama },
+              tanggal: at,
+              daftar_antrean: items,
+              jumlah_menunggu: count(items, "menunggu"),
+              jumlah_selesai: count(items, "selesai"),
+              sedang_dipanggil: act
+            };
           }
-          if (path === '/antrean/panggil' && method === 'POST') {
-            var nx = db.kunjungan.filter(function (v) { return v.poliklinik_id === Number(body.poliklinik_id) && v.tanggal_kunjungan === (body.tanggal || today()) && v.status === 'menunggu'; })
-              .sort(function (a, b) { return a.urutan_poli - b.urutan_poli; })[0];
-            if (!nx) fail(404, 'Tidak ada antrean yang sedang menunggu.');
-            var r1 = queueAction(db, nx.id, 'panggil'); save(db); return r1;
+          if (path === "/antrean/panggil" && method === "POST") {
+            const nx = db.kunjungan.filter((v) => v.poliklinik_id === Number(b.poliklinik_id) && v.tanggal_kunjungan === (b.tanggal || today()) && v.status === "menunggu").sort(byPoli)[0];
+            if (!nx) return fail(404, "Tidak ada antrean yang sedang menunggu.");
+            const r = queueAction(db, nx.id, "panggil");
+            save(db);
+            return r;
           }
-          if ((m = path.match(/^\/antrean\/(\d+)\/(panggil|panggil-ulang|selesai|kembalikan)$/)) && method === 'POST') {
-            var r2 = queueAction(db, m[1], m[2]); save(db); return r2;
+          if ((m = path.match(/^\/antrean\/(\d+)\/(panggil|panggil-ulang|selesai|kembalikan)$/)) && method === "POST") {
+            const r = queueAction(db, m[1], m[2]);
+            save(db);
+            return r;
           }
-
-          /* -- riwayat & laporan -- */
-          if (path === '/kunjungan/harian') {
-            var range = q.mode === 'rentang', t_a = range ? q.tanggal_awal : q.tanggal, t_b = range ? q.tanggal_akhir : q.tanggal;
-            if (!validDate(t_a) || !validDate(t_b)) { t_a = t_b = today(); range = false; }
-            if (t_b < t_a) fail(400, 'Tanggal akhir tidak boleh lebih awal dari tanggal awal.');
-            var vr = filterVisits(db, q, t_a, t_b), s = makeStats(vr), byDay = {};
-            vr.forEach(function (v) { (byDay[v.tanggal_kunjungan] = byDay[v.tanggal_kunjungan] || []).push(v); });
-            var dates = {}; db.kunjungan.forEach(function (v) { dates[v.tanggal_kunjungan] = 1; });
-            return { filter: { mode: range ? 'rentang' : 'harian', tanggal: t_a, tanggal_awal: t_a, tanggal_akhir: t_b, poliklinik_id: q.poliklinik_id || '', jenis_pasien: q.jenis_pasien || '', jenis_penjamin: q.jenis_penjamin || '', status: q.status || '', q: q.q || '' },
-              summary: { total_kunjungan: s.total, pasien_baru: s.baru, pasien_lama: s.lama, penjamin_umum: s.umum, penjamin_bpjs: s.bpjs, selesai: s.selesai,
-                menunggu: vr.filter(function (v) { return v.status === 'menunggu'; }).length, dipanggil: vr.filter(function (v) { return v.status === 'dipanggil'; }).length,
-                pasien_unik: Object.keys(vr.reduce(function (o, v) { o[v.pasien_id] = 1; return o; }, {})).length },
-              rekap_harian: Object.keys(byDay).sort().map(function (d) { return Object.assign({ tanggal: d }, makeStats(byDay[d])); }),
-              kunjungan: vr, tanggal_tersedia: Object.keys(dates).sort().reverse() };
-          }
-          if (path === '/laporan') {
-            var l_a = q.tanggal_awal, l_b = q.tanggal_akhir;
-            if (!validDate(l_a) || !validDate(l_b)) fail(400, 'Rentang tanggal tidak valid.');
-            if (l_b < l_a) fail(400, 'Tanggal akhir tidak boleh lebih awal dari tanggal awal.');
-            var lr = filterVisits(db, q, l_a, l_b), ls = makeStats(lr), per = q.periode || 'harian', grp = {};
-            lr.forEach(function (v) {
-              var d = v.tanggal_kunjungan, k = per === 'bulanan' ? d.slice(0, 7) : per === 'tahunan' ? d.slice(0, 4) : per === 'mingguan' ? weekLabel(d) : d;
-              (grp[k] = grp[k] || []).push(v);
+          if (path === "/kunjungan/harian") {
+            let range = q.mode === "rentang";
+            let ta = range ? q.tanggal_awal : q.tanggal, tb = range ? q.tanggal_akhir : q.tanggal;
+            if (!validDate(ta) || !validDate(tb)) {
+              ta = tb = today();
+              range = false;
+            }
+            if (tb < ta) fail(400, "Tanggal akhir tidak boleh lebih awal dari tanggal awal.");
+            const rows = filterVisits(db, q, ta, tb), s = makeStats(rows);
+            const byDay = {};
+            rows.forEach((v) => {
+              var _a2;
+              (byDay[_a2 = v.tanggal_kunjungan] || (byDay[_a2] = [])).push(v);
             });
-            return { filter: { tanggal_awal: l_a, tanggal_akhir: l_b, periode: per, poliklinik_id: q.poliklinik_id || '', jenis_pasien: q.jenis_pasien || '', jenis_penjamin: q.jenis_penjamin || '' },
+            const dates = new Set(db.kunjungan.map((v) => v.tanggal_kunjungan));
+            return {
+              filter: {
+                mode: range ? "rentang" : "harian",
+                tanggal: ta,
+                tanggal_awal: ta,
+                tanggal_akhir: tb,
+                poliklinik_id: emptyIfNone(q.poliklinik_id),
+                jenis_pasien: emptyIfNone(q.jenis_pasien),
+                jenis_penjamin: emptyIfNone(q.jenis_penjamin),
+                status: emptyIfNone(q.status),
+                q: emptyIfNone(q.q)
+              },
+              summary: {
+                total_kunjungan: s.total,
+                pasien_baru: s.baru,
+                pasien_lama: s.lama,
+                penjamin_umum: s.umum,
+                penjamin_bpjs: s.bpjs,
+                selesai: s.selesai,
+                menunggu: count(rows, "menunggu"),
+                dipanggil: count(rows, "dipanggil"),
+                pasien_unik: new Set(rows.map((v) => v.pasien_id)).size
+              },
+              rekap_harian: Object.keys(byDay).sort().map((d) => ({ tanggal: d, ...makeStats(byDay[d]) })),
+              kunjungan: rows,
+              tanggal_tersedia: Array.from(dates).sort().reverse()
+            };
+          }
+          if (path === "/laporan") {
+            const la = q.tanggal_awal, lb = q.tanggal_akhir;
+            if (!validDate(la) || !validDate(lb)) fail(400, "Rentang tanggal tidak valid.");
+            if (lb < la) fail(400, "Tanggal akhir tidak boleh lebih awal dari tanggal awal.");
+            const rows = filterVisits(db, q, la, lb), ls = makeStats(rows), per = q.periode || "harian";
+            const grp = {};
+            rows.forEach((v) => {
+              const d = v.tanggal_kunjungan;
+              const k = per === "bulanan" ? d.slice(0, 7) : per === "tahunan" ? d.slice(0, 4) : per === "mingguan" ? weekLabel(d) : d;
+              (grp[k] || (grp[k] = [])).push(v);
+            });
+            return {
+              filter: {
+                tanggal_awal: la,
+                tanggal_akhir: lb,
+                periode: per,
+                poliklinik_id: emptyIfNone(q.poliklinik_id),
+                jenis_pasien: emptyIfNone(q.jenis_pasien),
+                jenis_penjamin: emptyIfNone(q.jenis_penjamin)
+              },
               summary: { total_kunjungan: ls.total, pasien_baru: ls.baru, pasien_lama: ls.lama, penjamin_umum: ls.umum, penjamin_bpjs: ls.bpjs, selesai: ls.selesai },
-              rekap_poliklinik: db.poliklinik.filter(function (p) { return !q.poliklinik_id || p.id === Number(q.poliklinik_id); }).map(function (p) {
-                return Object.assign({ id: p.id, kode: p.kode, nama: p.nama }, makeStats(lr.filter(function (v) { return v.poliklinik_id === p.id; })));
-              }),
-              rekap_periode: Object.keys(grp).sort().map(function (k) { return Object.assign({ label: k }, makeStats(grp[k])); }),
-              riwayat: lr };
+              rekap_poliklinik: db.poliklinik.filter((p) => !q.poliklinik_id || p.id === Number(q.poliklinik_id)).map((p) => ({
+                id: p.id,
+                kode: p.kode,
+                nama: p.nama,
+                ...makeStats(rows.filter((v) => v.poliklinik_id === p.id))
+              })),
+              rekap_periode: Object.keys(grp).sort().map((k) => ({ label: k, ...makeStats(grp[k]) })),
+              riwayat: rows
+            };
           }
-
-          /* -- master data (admin) -- */
-          if (path === '/users' && method === 'GET') return { users: db.users.map(publicUser) };
-          if (path === '/users' && method === 'POST') {
-            var nn = str(body.name), nu = str(body.username);
-            if (!nn || !/^[A-Za-z0-9._-]{3,30}$/.test(nu)) fail(400, 'Nama wajib diisi dan username 3–30 karakter (huruf, angka, titik, garis).');
-            if (str(body.password).length < 6) fail(400, 'Kata sandi minimal 6 karakter.');
-            if (body.pin && !validPin(body.pin)) fail(400, 'PIN cepat harus 4 sampai 6 digit angka.');
-            if (db.users.some(function (x) { return x.username.toLowerCase() === nu.toLowerCase(); })) fail(409, 'Username sudah dipakai.');
-            var nu2 = { id: nextId(db, 'user'), name: nn, username: nu, role: body.role === 'admin' ? 'admin' : 'petugas', aktif: 1 };
-            await setSecret(nu2, 'pass_hash', body.password);
-            if (body.pin) await setSecret(nu2, 'pin_hash', body.pin);
-            db.users.push(nu2); save(db); return { user: publicUser(nu2) };
+          if (path === "/users" && method === "GET") return { users: db.users.map(publicUser) };
+          if (path === "/users" && method === "POST") {
+            const name = str(b.name), username = str(b.username);
+            if (!name || !USERNAME_RE.test(username)) fail(400, USERNAME_MSG);
+            if (str(b.password).length < 6) fail(400, "Kata sandi minimal 6 karakter.");
+            if (b.pin && !validPin(b.pin)) fail(400, "PIN cepat harus 4 sampai 6 digit angka.");
+            if (db.users.some((x) => x.username.toLowerCase() === username.toLowerCase())) fail(409, "Username sudah dipakai.");
+            const nu = { id: nextId(db, "user"), name, username, role: b.role === "admin" ? "admin" : "petugas", aktif: 1 };
+            await setSecret(nu, "pass_hash", b.password);
+            if (b.pin) await setSecret(nu, "pin_hash", b.pin);
+            db.users.push(nu);
+            save(db);
+            return { user: publicUser(nu) };
           }
-          if ((m = path.match(/^\/users\/(\d+)$/)) && method === 'PUT') {
-            var eu = find(db.users, m[1]);
-            if (!eu) fail(404, 'Pengguna tidak ditemukan.');
-            var un = str(body.username), role = body.role === 'admin' ? 'admin' : 'petugas', akt = flag(body.aktif);
-            if (!str(body.name) || !/^[A-Za-z0-9._-]{3,30}$/.test(un)) fail(400, 'Nama wajib diisi dan username 3–30 karakter (huruf, angka, titik, garis).');
-            if (db.users.some(function (x) { return x.id !== eu.id && x.username.toLowerCase() === un.toLowerCase(); })) fail(409, 'Username sudah dipakai.');
-            if (body.password && String(body.password).length < 6) fail(400, 'Kata sandi minimal 6 karakter.');
-            if (body.pin && !validPin(body.pin)) fail(400, 'PIN cepat harus 4 sampai 6 digit angka.');
-            var otherAdmins = db.users.filter(function (x) { return x.id !== eu.id && x.role === 'admin' && x.aktif === 1; }).length;
-            if (eu.role === 'admin' && (role !== 'admin' || !akt) && otherAdmins === 0) fail(400, 'Minimal harus ada satu Administrator aktif.');
-            Object.assign(eu, { name: str(body.name), username: un, role: role, aktif: akt });
-            if (body.password) await setSecret(eu, 'pass_hash', body.password);
-            if (body.clear_pin) delete eu.pin_hash; else if (body.pin) await setSecret(eu, 'pin_hash', body.pin);
-            if (!akt) Object.keys(db.sessions).forEach(function (t) { if (db.sessions[t].uid === eu.id) delete db.sessions[t]; });
-            save(db); return { user: publicUser(eu) };
+          if ((m = path.match(/^\/users\/(\d+)$/)) && method === "PUT") {
+            const eu = find(db.users, m[1]);
+            if (!eu) return fail(404, "Pengguna tidak ditemukan.");
+            const un = str(b.username), role = b.role === "admin" ? "admin" : "petugas", akt = flag(b.aktif);
+            if (!str(b.name) || !USERNAME_RE.test(un)) fail(400, USERNAME_MSG);
+            if (db.users.some((x) => x.id !== eu.id && x.username.toLowerCase() === un.toLowerCase())) fail(409, "Username sudah dipakai.");
+            if (b.password && String(b.password).length < 6) fail(400, "Kata sandi minimal 6 karakter.");
+            if (b.pin && !validPin(b.pin)) fail(400, "PIN cepat harus 4 sampai 6 digit angka.");
+            const otherAdmins = db.users.filter((x) => x.id !== eu.id && x.role === "admin" && x.aktif === 1).length;
+            if (eu.role === "admin" && (role !== "admin" || !akt) && otherAdmins === 0) fail(400, "Minimal harus ada satu Administrator aktif.");
+            Object.assign(eu, { name: str(b.name), username: un, role, aktif: akt });
+            if (b.password) await setSecret(eu, "pass_hash", b.password);
+            if (b.clear_pin) delete eu.pin_hash;
+            else if (b.pin) await setSecret(eu, "pin_hash", b.pin);
+            if (!akt) Object.keys(db.sessions).forEach((t) => {
+              if (db.sessions[t].uid === eu.id) delete db.sessions[t];
+            });
+            save(db);
+            return { user: publicUser(eu) };
           }
-          if (path === '/poliklinik' && method === 'GET') return { poliklinik: db.poliklinik };
-          if ((path === '/poliklinik' && method === 'POST') || (m = path.match(/^\/poliklinik\/(\d+)$/)) && method === 'PUT') {
-            var ek = m ? find(db.poliklinik, m[1]) : null, kode = str(body.kode).toUpperCase(), nama = str(body.nama);
-            if (m && !ek) fail(404, 'Poliklinik tidak ditemukan.');
-            if (!/^[A-Z0-9]{1,5}$/.test(kode) || !nama) fail(400, 'Kode (maks. 5 huruf/angka) dan nama poliklinik wajib diisi.');
-            if (db.poliklinik.some(function (p) { return p.kode === kode && (!ek || p.id !== ek.id); })) fail(409, 'Kode antrean sudah dipakai poliklinik lain.');
-            if (ek) Object.assign(ek, { kode: kode, nama: nama, aktif: flag(body.aktif) });
-            else { ek = { id: nextId(db, 'poli'), kode: kode, nama: nama, aktif: flag(body.aktif) }; db.poliklinik.push(ek); }
-            save(db); return { poliklinik: ek };
+          if (path === "/poliklinik" && method === "GET") return { poliklinik: db.poliklinik };
+          if ((m = path.match(/^\/poliklinik(?:\/(\d+))?$/)) && (!m[1] && method === "POST" || m[1] && method === "PUT")) {
+            let ek = m[1] ? find(db.poliklinik, m[1]) : null;
+            if (m[1] && !ek) fail(404, "Poliklinik tidak ditemukan.");
+            const kode = str(b.kode).toUpperCase(), nama = str(b.nama);
+            if (!/^[A-Z0-9]{1,5}$/.test(kode) || !nama) fail(400, "Kode (maks. 5 huruf/angka) dan nama poliklinik wajib diisi.");
+            if (db.poliklinik.some((p) => p.kode === kode && (!ek || p.id !== ek.id))) fail(409, "Kode antrean sudah dipakai poliklinik lain.");
+            if (ek) Object.assign(ek, { kode, nama, aktif: flag(b.aktif) });
+            else {
+              ek = { id: nextId(db, "poli"), kode, nama, aktif: flag(b.aktif) };
+              db.poliklinik.push(ek);
+            }
+            save(db);
+            return { poliklinik: ek };
           }
-          if (path === '/dokter' && method === 'GET') {
-            return { dokter: db.dokter.map(function (d) { var p = find(db.poliklinik, d.poliklinik_id) || {}; return Object.assign({}, d, { poliklinik_kode: p.kode, poliklinik_nama: p.nama }); }) };
+          if (path === "/dokter" && method === "GET") {
+            return { dokter: db.dokter.map((d) => {
+              const p = find(db.poliklinik, d.poliklinik_id);
+              return { ...d, poliklinik_kode: p == null ? void 0 : p.kode, poliklinik_nama: p == null ? void 0 : p.nama };
+            }) };
           }
-          if ((path === '/dokter' && method === 'POST') || (m = path.match(/^\/dokter\/(\d+)$/)) && method === 'PUT') {
-            var ed = m ? find(db.dokter, m[1]) : null;
-            if (m && !ed) fail(404, 'Dokter tidak ditemukan.');
-            if (!str(body.nama) || !find(db.poliklinik, body.poliklinik_id)) fail(400, 'Nama dokter dan poliklinik wajib diisi.');
-            var dd = { poliklinik_id: Number(body.poliklinik_id), nama: str(body.nama), no_telepon: str(body.no_telepon), aktif: flag(body.aktif) };
-            if (ed) Object.assign(ed, dd); else { ed = Object.assign({ id: nextId(db, 'dokter') }, dd); db.dokter.push(ed); }
-            save(db); return { dokter: ed };
+          if ((m = path.match(/^\/dokter(?:\/(\d+))?$/)) && (!m[1] && method === "POST" || m[1] && method === "PUT")) {
+            let ed = m[1] ? find(db.dokter, m[1]) : null;
+            if (m[1] && !ed) fail(404, "Dokter tidak ditemukan.");
+            if (!str(b.nama) || !find(db.poliklinik, b.poliklinik_id)) fail(400, "Nama dokter dan poliklinik wajib diisi.");
+            const dd = { poliklinik_id: Number(b.poliklinik_id), nama: str(b.nama), no_telepon: str(b.no_telepon), aktif: flag(b.aktif) };
+            if (ed) Object.assign(ed, dd);
+            else {
+              ed = { id: nextId(db, "dokter"), ...dd };
+              db.dokter.push(ed);
+            }
+            save(db);
+            return { dokter: ed };
           }
-          if (path === '/jadwal' && method === 'GET') {
-            return { jadwal: db.jadwal.map(function (j) {
-              var d = find(db.dokter, j.dokter_id) || {}, p = find(db.poliklinik, d.poliklinik_id) || {};
-              return Object.assign({}, j, { dokter_nama: d.nama, poliklinik_kode: p.kode, poliklinik_nama: p.nama });
-            }).sort(function (a, b) { return a.hari - b.hari || (a.jam_mulai < b.jam_mulai ? -1 : 1); }) };
+          if (path === "/jadwal" && method === "GET") {
+            return {
+              jadwal: db.jadwal.map((j) => {
+                const d = find(db.dokter, j.dokter_id), p = d ? find(db.poliklinik, d.poliklinik_id) : null;
+                return { ...j, dokter_nama: d == null ? void 0 : d.nama, poliklinik_kode: p == null ? void 0 : p.kode, poliklinik_nama: p == null ? void 0 : p.nama };
+              }).sort((a, c) => a.hari - c.hari || (a.jam_mulai < c.jam_mulai ? -1 : 1))
+            };
           }
-          if ((path === '/jadwal' && method === 'POST') || (m = path.match(/^\/jadwal\/(\d+)$/)) && (method === 'PUT' || method === 'DELETE')) {
-            var ej = m ? find(db.jadwal, m[1]) : null;
-            if (m && !ej) fail(404, 'Jadwal tidak ditemukan.');
-            if (method === 'DELETE') { db.jadwal = db.jadwal.filter(function (j) { return j.id !== ej.id; }); save(db); return { ok: true }; }
-            var jh = Number(body.hari);
-            if (!find(db.dokter, body.dokter_id) || !(jh >= 1 && jh <= 7)) fail(400, 'Dokter dan hari praktik wajib dipilih.');
-            if (!/^\d{2}:\d{2}$/.test(body.jam_mulai || '') || !/^\d{2}:\d{2}$/.test(body.jam_selesai || '') || body.jam_selesai <= body.jam_mulai) fail(400, 'Jam selesai harus lebih besar dari jam mulai.');
-            var jd = { dokter_id: Number(body.dokter_id), hari: jh, jam_mulai: body.jam_mulai, jam_selesai: body.jam_selesai };
-            if (ej) Object.assign(ej, jd); else { ej = Object.assign({ id: nextId(db, 'jadwal') }, jd); db.jadwal.push(ej); }
-            save(db); return { jadwal: ej };
+          if ((m = path.match(/^\/jadwal(?:\/(\d+))?$/)) && (!m[1] && method === "POST" || m[1] && (method === "PUT" || method === "DELETE"))) {
+            let ej = m[1] ? find(db.jadwal, m[1]) : null;
+            if (m[1] && !ej) fail(404, "Jadwal tidak ditemukan.");
+            if (method === "DELETE") {
+              db.jadwal = db.jadwal.filter((j) => j.id !== ej.id);
+              save(db);
+              return { ok: true };
+            }
+            const hari = Number(b.hari);
+            if (!find(db.dokter, b.dokter_id) || !(hari >= 1 && hari <= 7)) fail(400, "Dokter dan hari praktik wajib dipilih.");
+            if (!/^\d{2}:\d{2}$/.test(b.jam_mulai || "") || !/^\d{2}:\d{2}$/.test(b.jam_selesai || "") || b.jam_selesai <= b.jam_mulai) {
+              fail(400, "Jam selesai harus lebih besar dari jam mulai.");
+            }
+            const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: String(b.jam_mulai), jam_selesai: String(b.jam_selesai) };
+            if (ej) Object.assign(ej, jd);
+            else {
+              ej = { id: nextId(db, "jadwal"), ...jd };
+              db.jadwal.push(ej);
+            }
+            save(db);
+            return { jadwal: ej };
           }
-          fail(404, 'Endpoint tidak ditemukan: ' + method + ' ' + path);
+          return fail(404, `Endpoint tidak ditemukan: ${method} ${path}`);
         }
-        return { handle: handle };
+        return __toCommonJS(local_api_exports);
       })();
+      /* END:LOCAL_API */
 
       /* ======================================================================
          3. API CLIENT (BACKEND LOKAL DI BROWSER)
