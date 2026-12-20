@@ -1,0 +1,46 @@
+// Uji alur backend: `npm test` (Node 22.6+). Tidak butuh browser.
+import { webcrypto } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const store: Record<string, string> = {};
+Object.assign(globalThis, {
+  localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } },
+  window: { crypto: webcrypto },
+});
+const { handle } = await import('../src/local-api.ts');
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const senin = new Date();
+while (senin.getDay() !== 1 || senin <= new Date()) senin.setDate(senin.getDate() + 1);
+const tg = iso(senin);
+
+const call = (m: 'GET' | 'POST' | 'PUT' | 'DELETE', p: string, b?: object, t?: string) => handle(m, p, b, t);
+const status = async (p: Promise<unknown>) => { try { await p; return 200; } catch (e) { return (e as { status: number }).status; } };
+
+const setup = await call('POST', '/auth/setup-admin', { name: 'Admin', username: 'admin', password: 'rahasia1', pin: '1234' });
+const t = setup.token as string;
+assert.equal(await status(call('POST', '/auth/login', { username: 'admin', password: 'salah' })), 401);
+assert.ok((await call('POST', '/auth/pin-login', { username: 'admin', pin: '1234' })).token);
+
+const prak = (await call('GET', `/master/dokter-praktik?poliklinik_id=1&tanggal=${tg}`, undefined, t)).dokter as { id: number }[];
+assert.ok(prak.length > 0);
+const body = { nik: '3201010101010001', nama: 'Budi', tanggal_lahir: '1990-01-01', jenis_kelamin: 'L', poliklinik_id: 1,
+  dokter_id: prak[0].id, tanggal_kunjungan: tg, jenis_penjamin: 'bpjs', no_bpjs: '1234567890123', no_rujukan: 'R1' };
+const reg = (await call('POST', '/pendaftaran/pasien-baru', body, t)).pendaftaran as { nomor_antrean: string; no_rm: string };
+assert.equal(reg.nomor_antrean, 'UM-001');
+assert.equal(reg.no_rm, 'RM-000001');
+assert.equal(await status(call('POST', '/pendaftaran/pasien-baru', body, t)), 409);
+
+const panggil = await call('POST', '/antrean/panggil', { poliklinik_id: 1, tanggal: tg }, t);
+assert.equal((panggil.antrean as { status: string }).status, 'dipanggil');
+const selesai = await call('POST', '/antrean/1/selesai', undefined, t);
+assert.equal((selesai.antrean as { status: string }).status, 'selesai');
+
+const lap = await call('GET', `/laporan?tanggal_awal=${tg}&tanggal_akhir=${tg}&periode=mingguan`, undefined, t);
+assert.equal((lap.summary as { total_kunjungan: number }).total_kunjungan, 1);
+
+await call('POST', '/users', { name: 'P', username: 'petugas', password: 'abcdef', role: 'petugas' }, t);
+const pt = (await call('POST', '/auth/login', { username: 'petugas', password: 'abcdef' })).token as string;
+assert.equal(await status(call('GET', '/users', undefined, pt)), 403);
+assert.equal(await status(call('GET', '/users', undefined, 'token-palsu')), 401);
+console.log('Semua uji backend lulus.');

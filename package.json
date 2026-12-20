@@ -1,0 +1,16 @@
+{
+  "name": "sip-klinik-pratama-rahayu",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "SIP Klinik Pratama Rahayu: pendaftaran pasien & antrean poliklinik (backend TypeScript di dalam satu index.html).",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node --experimental-strip-types scripts/smoke-test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}
