@@ -33,7 +33,12 @@ Ubah logika backend hanya di `src/local-api.ts`, jangan di dalam blok `BEGIN/END
 
 ## Penggunaan pertama
 Saat pertama dibuka, aplikasi meminta pembuatan akun **Administrator**. Data contoh (3 poli, 4 dokter
-fiktif, jadwal Senin–Sabtu 08:00–14:00) dapat diubah lewat menu admin.
+fiktif, jadwal setiap hari: Senin–Sabtu 08:00–14:00, Minggu 08:00–12:00) dapat diubah lewat menu admin.
+
+## Ketahanan
+- Login dibatasi: 5 kali salah berturut-turut mengunci percobaan berikutnya selama 30 detik.
+- Jika data lokal rusak, aplikasi tidak menimpanya diam-diam; muncul layar **Coba Lagi / Reset Data Lokal**.
+- Pendaftaran gagal tidak meninggalkan data setengah jadi (penyimpanan hanya terjadi setelah semua validasi lolos).
 
 ## Batasan
 - Data disimpan di **localStorage** browser: tidak sinkron antar perangkat, dan Layar Antrean Publik hanya

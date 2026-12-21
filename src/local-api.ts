@@ -19,6 +19,9 @@ export class ApiError extends Error {
 }
 
 let memDb: string | null = null;
+const loginFails: Record<string, { n: number; until: number }> = {};
+const MAX_FAILS = 5;
+const LOCK_MS = 30_000;
 
 /* ---------- utilitas ---------- */
 const fail = (status: number, msg: string): never => { throw new ApiError(msg, status); };
@@ -60,8 +63,8 @@ function seed(): Database {
     .forEach(([poli, nama]) => {
       const d: Dokter = { id: nextId(db, 'dokter'), poliklinik_id: poli, nama, no_telepon: '', aktif: 1 };
       db.dokter.push(d);
-      for (let hari = 1; hari <= 6; hari++) {
-        db.jadwal.push({ id: nextId(db, 'jadwal'), dokter_id: d.id, hari, jam_mulai: '08:00', jam_selesai: '14:00' });
+      for (let hari = 1; hari <= 7; hari++) { // Senin–Sabtu 08:00–14:00, Minggu 08:00–12:00
+        db.jadwal.push({ id: nextId(db, 'jadwal'), dokter_id: d.id, hari, jam_mulai: '08:00', jam_selesai: hari === 7 ? '12:00' : '14:00' });
       }
     });
   return db;
@@ -72,11 +75,16 @@ function save(db: Database): void {
   try { localStorage.setItem(DB_KEY, s); } catch { /* penyimpanan penuh / diblokir: tetap pakai memori */ }
 }
 function load(): Database {
-  try {
-    const raw = localStorage.getItem(DB_KEY);
-    if (raw) return JSON.parse(raw) as Database;
-  } catch {
-    if (memDb) return JSON.parse(memDb) as Database;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(DB_KEY); } catch { raw = null; }
+  raw = raw ?? memDb;
+  if (raw) {
+    try {
+      const db = JSON.parse(raw) as Database;
+      if (db && db.v === 1 && Array.isArray(db.users) && Array.isArray(db.kunjungan)) return db;
+    } catch { /* jatuh ke error di bawah */ }
+    // Jangan menimpa data yang rusak secara diam-diam: biarkan pengguna memutuskan (coba lagi / reset).
+    return fail(500, 'Data lokal aplikasi di browser ini rusak atau tidak dapat dibaca.');
   }
   const db = seed();
   save(db);
@@ -278,8 +286,18 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
     const isPin = path === '/auth/pin-login';
     const lu = db.users.find((x) => x.username.toLowerCase() === str(b.username).toLowerCase());
     const field = isPin ? 'pin_hash' : 'pass_hash';
+    const lockKey = `${isPin ? 'pin' : 'pw'}:${str(b.username).toLowerCase()}`;
+    const lock = loginFails[lockKey];
+    if (lock && lock.until > Date.now()) {
+      fail(429, `Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil((lock.until - Date.now()) / 1000)} detik.`);
+    }
     const ok = !!lu && lu.aktif === 1 && !!lu[field] && (await hash(isPin ? str(b.pin) : String(b.password ?? ''), lu.salt ?? '')) === lu[field];
-    if (!ok || !lu) return fail(401, isPin ? 'Username atau PIN salah.' : 'Username atau kata sandi salah.');
+    if (!ok || !lu) {
+      const f = (loginFails[lockKey] ||= { n: 0, until: 0 });
+      if (++f.n >= MAX_FAILS) { f.n = 0; f.until = Date.now() + LOCK_MS; }
+      return fail(401, isPin ? 'Username atau PIN salah.' : 'Username atau kata sandi salah.');
+    }
+    delete loginFails[lockKey];
     const tk = newSession(db, lu, !!b.rememberMe);
     save(db);
     return { token: tk, user: publicUser(lu) };

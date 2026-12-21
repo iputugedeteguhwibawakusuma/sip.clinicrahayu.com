@@ -43,4 +43,17 @@ await call('POST', '/users', { name: 'P', username: 'petugas', password: 'abcdef
 const pt = (await call('POST', '/auth/login', { username: 'petugas', password: 'abcdef' })).token as string;
 assert.equal(await status(call('GET', '/users', undefined, pt)), 403);
 assert.equal(await status(call('GET', '/users', undefined, 'token-palsu')), 401);
+// jadwal contoh tersedia setiap hari (termasuk Minggu)
+const minggu = new Date(); while (minggu.getDay() !== 0 || minggu <= new Date()) minggu.setDate(minggu.getDate() + 1);
+const prakMinggu = (await call('GET', `/master/dokter-praktik?poliklinik_id=2&tanggal=${iso(minggu)}`, undefined, t)).dokter as unknown[];
+assert.equal(prakMinggu.length, 1);
+
+// pembatas percobaan login: 5 kali gagal -> 429
+for (let i = 0; i < 5; i++) await status(call('POST', '/auth/login', { username: 'petugas', password: 'salah' }));
+assert.equal(await status(call('POST', '/auth/login', { username: 'petugas', password: 'abcdef' })), 429);
+
+// data rusak tidak ditimpa diam-diam
+store['sip_klinik_rahayu_db_v1'] = '{rusak';
+assert.equal(await status(call('GET', '/auth/setup-status')), 500);
+
 console.log('Semua uji backend lulus.');

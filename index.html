@@ -1805,9 +1805,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
          1. CONFIG, CONSTANTS & ICON REGISTRY
          ====================================================================== */
       var IS_FILE_PROTOCOL = true; /* routing berbasis hash (#/...) agar aman di GitHub Pages */
-      var API_OVERRIDE_KEY = 'sip_api_override';
       var FILE_TOKEN_KEY = 'sip_klinik_session_token';
-      var DEFAULT_FILE_API_BASE = '';
       var DB_STORAGE_KEY = 'sip_klinik_rahayu_db_v1';
       var LAST_USERNAME_KEY = 'sip_last_username';
       var SESSION_TOKEN_KEY = 'sip_klinik_session_token';
@@ -2135,6 +2133,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           }
         };
         var memDb = null;
+        var loginFails = {};
+        var MAX_FAILS = 5;
+        var LOCK_MS = 3e4;
         var fail = (status, msg) => {
           throw new ApiError(msg, status);
         };
@@ -2179,8 +2180,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           [[1, "dr. Ayu Lestari"], [1, "dr. Bagus Pratama"], [2, "drg. Citra Dewi"], [3, "dr. Dian Kusuma, Sp.OG"]].forEach(([poli, nama]) => {
             const d = { id: nextId(db, "dokter"), poliklinik_id: poli, nama, no_telepon: "", aktif: 1 };
             db.dokter.push(d);
-            for (let hari = 1; hari <= 6; hari++) {
-              db.jadwal.push({ id: nextId(db, "jadwal"), dokter_id: d.id, hari, jam_mulai: "08:00", jam_selesai: "14:00" });
+            for (let hari = 1; hari <= 7; hari++) {
+              db.jadwal.push({ id: nextId(db, "jadwal"), dokter_id: d.id, hari, jam_mulai: "08:00", jam_selesai: hari === 7 ? "12:00" : "14:00" });
             }
           });
           return db;
@@ -2194,11 +2195,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           }
         }
         function load() {
+          let raw = null;
           try {
-            const raw = localStorage.getItem(DB_KEY);
-            if (raw) return JSON.parse(raw);
+            raw = localStorage.getItem(DB_KEY);
           } catch {
-            if (memDb) return JSON.parse(memDb);
+            raw = null;
+          }
+          raw = raw != null ? raw : memDb;
+          if (raw) {
+            try {
+              const db2 = JSON.parse(raw);
+              if (db2 && db2.v === 1 && Array.isArray(db2.users) && Array.isArray(db2.kunjungan)) return db2;
+            } catch {
+            }
+            return fail(500, "Data lokal aplikasi di browser ini rusak atau tidak dapat dibaca.");
           }
           const db = seed();
           save(db);
@@ -2415,8 +2425,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             const isPin = path === "/auth/pin-login";
             const lu = db.users.find((x) => x.username.toLowerCase() === str(b.username).toLowerCase());
             const field = isPin ? "pin_hash" : "pass_hash";
+            const lockKey = `${isPin ? "pin" : "pw"}:${str(b.username).toLowerCase()}`;
+            const lock = loginFails[lockKey];
+            if (lock && lock.until > Date.now()) {
+              fail(429, `Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil((lock.until - Date.now()) / 1e3)} detik.`);
+            }
             const ok = !!lu && lu.aktif === 1 && !!lu[field] && await hash(isPin ? str(b.pin) : String((_a = b.password) != null ? _a : ""), (_b = lu.salt) != null ? _b : "") === lu[field];
-            if (!ok || !lu) return fail(401, isPin ? "Username atau PIN salah." : "Username atau kata sandi salah.");
+            if (!ok || !lu) {
+              const f = loginFails[lockKey] || (loginFails[lockKey] = { n: 0, until: 0 });
+              if (++f.n >= MAX_FAILS) {
+                f.n = 0;
+                f.until = Date.now() + LOCK_MS;
+              }
+              return fail(401, isPin ? "Username atau PIN salah." : "Username atau kata sandi salah.");
+            }
+            delete loginFails[lockKey];
             const tk = newSession(db, lu, !!b.rememberMe);
             save(db);
             return { token: tk, user: publicUser(lu) };
@@ -2764,16 +2787,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       /* ======================================================================
          3. API CLIENT (BACKEND LOKAL DI BROWSER)
          ====================================================================== */
-      function getApiBase() {
-        try {
-          var custom = localStorage.getItem(API_OVERRIDE_KEY);
-          if (custom && /^https?:\/\//i.test(custom.trim())) {
-            return custom.trim().replace(/\/+$/, '');
-          }
-        } catch (_) {}
-        return IS_FILE_PROTOCOL ? DEFAULT_FILE_API_BASE : '/api';
-      }
-
       function saveFileToken(token) {
         if (!IS_FILE_PROTOCOL) return;
         try {
@@ -3513,27 +3526,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
               '<div class="stack-md">' +
                 '<div class="flex items-center gap-3">' +
                   '<div class="kpi-icon" style="background:var(--red-50);color:var(--red-700);width:2.75rem;height:2.75rem;border-radius:0.75rem;">' + icon('shield-alert', 'icon-lg') + '</div>' +
-                  '<div><div class="text-xs font-semibold text-red">Koneksi Server Diperlukan</div><h2 class="font-display font-bold" style="font-size:1.25rem;">Server Backend Belum Terhubung</h2></div>' +
+                  '<div><div class="text-xs font-semibold text-red">Data Lokal Bermasalah</div><h2 class="font-display font-bold" style="font-size:1.25rem;">Data Aplikasi Tidak Dapat Dibaca</h2></div>' +
                 '</div>' +
                 '<div class="alert alert-error"><span>' + escapeHtml(localState.error) + '</span></div>' +
-                '<p class="text-xs text-muted" style="line-height:1.6;">Aplikasi ini terhubung ke database SQLite melalui server Express (<span class="font-mono">' + escapeHtml(getApiBase()) + '</span>). Jalankan perintah <span class="font-mono font-semibold" style="color:var(--slate-800);">npm.cmd run dev</span> (atau <span class="font-mono font-semibold" style="color:var(--slate-800);">npx.cmd tsx server.ts</span>) pada folder proyek lalu klik hubungkan ulang.</p>' +
-                '<div class="form-group">' +
-                  '<label class="form-label-xs" for="api-base-input">Alamat Server API</label>' +
-                  '<input id="api-base-input" type="url" class="form-input form-input-sm font-mono" value="' + escapeHtml(getApiBase()) + '" placeholder="http://localhost:3000/api" />' +
-                '</div>' +
+                '<p class="text-xs text-muted" style="line-height:1.6;">Aplikasi menyimpan data di browser ini. Klik <b>Coba Lagi</b> untuk memuat ulang. Jika masalah berlanjut, data lokal mungkin rusak: gunakan <b>Reset Data Lokal</b> untuk memulai dari awal (seluruh data pasien di browser ini akan terhapus).</p>' +
                 '<div class="flex gap-2">' +
-                  '<button type="button" id="retry-server-btn" class="btn btn-primary btn-block">' + icon('refresh') + '<span>Coba Hubungkan Ulang</span></button>' +
+                  '<button type="button" id="retry-server-btn" class="btn btn-primary btn-block">' + icon('refresh') + '<span>Coba Lagi</span></button>' +
+                  '<button type="button" id="reset-local-btn" class="btn btn-block">' + icon('trash') + '<span>Reset Data Lokal</span></button>' +
                 '</div>' +
               '</div>';
 
-            document.getElementById('retry-server-btn').addEventListener('click', function () {
-              var customUrl = document.getElementById('api-base-input').value.trim();
-              if (customUrl && /^https?:\/\//i.test(customUrl)) {
-                try { localStorage.setItem(API_OVERRIDE_KEY, customUrl.replace(/\/+$/, '')); } catch (_) {}
-              } else {
-                try { localStorage.removeItem(API_OVERRIDE_KEY); } catch (_) {}
-              }
-              loadInitialAuthStatus();
+            document.getElementById('retry-server-btn').addEventListener('click', function () { loadInitialAuthStatus(); });
+            document.getElementById('reset-local-btn').addEventListener('click', function () {
+              if (!window.confirm('Hapus SEMUA data aplikasi di browser ini? Tindakan ini tidak dapat dibatalkan.')) return;
+              try { localStorage.removeItem(DB_STORAGE_KEY); sessionStorage.removeItem(SESSION_TOKEN_KEY); } catch (_) {}
+              window.location.reload();
             });
             return;
           }
@@ -3835,7 +3842,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             .catch(function (err) {
               localState.checking = false;
               localState.connectionError = true;
-              localState.error = err.message || 'Tidak dapat terhubung ke server API.';
+              localState.error = err.message || 'Data lokal aplikasi tidak dapat dibaca.';
               renderAuthCard();
             });
         }
@@ -3983,7 +3990,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             .catch(function () {
               var errBox = document.getElementById('public-error-box');
               if (errBox) {
-                errBox.innerHTML = '<div class="alert alert-error" style="margin-bottom:1.25rem;"><span>Gagal memperbarui data antrean. Memeriksa koneksi server...</span></div>';
+                errBox.innerHTML = '<div class="alert alert-error" style="margin-bottom:1.25rem;"><span>Gagal memperbarui data antrean. Mencoba memuat ulang...</span></div>';
               }
             });
         }
