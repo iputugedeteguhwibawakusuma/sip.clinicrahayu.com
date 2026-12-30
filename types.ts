@@ -20,6 +20,7 @@ export interface Jadwal { id: number; dokter_id: number; hari: number; jam_mulai
 export interface Pasien {
   id: number; no_rm: string; nik: string; nama: string; tempat_lahir: string; tanggal_lahir: string;
   jenis_kelamin: 'L' | 'P'; no_telepon: string; alamat: string; no_bpjs: string | null; created_at: string;
+  salt?: string; pass_hash?: string;
 }
 export interface Kunjungan {
   id: number; pasien_id: number; poliklinik_id: number; dokter_id: number; tanggal_kunjungan: string;
@@ -35,7 +36,7 @@ export interface Session { uid: number; exp: number }
 export interface Database {
   v: 1;
   seq: Record<SeqKey, number>;
-  users: User[]; sessions: Record<string, Session>;
+  users: User[]; sessions: Record<string, Session>; psessions?: Record<string, Session>;
   poliklinik: Poliklinik[]; dokter: Dokter[]; jadwal: Jadwal[]; pasien: Pasien[]; kunjungan: Kunjungan[];
 }
 export interface Stats { total: number; baru: number; lama: number; umum: number; bpjs: number; selesai: number }

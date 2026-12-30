@@ -7,6 +7,7 @@ import type {
   Pasien, Poliklinik, PublicUser, Query, SeqKey, Stats, User,
 } from './types';
 
+const MAX_HARI_DAFTAR = 14;
 const DB_KEY = 'sip_klinik_rahayu_db_v1';
 
 export class ApiError extends Error {
@@ -322,6 +323,107 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
     };
   }
 
+  /* -- portal pasien (publik, diverifikasi NIK + tanggal lahir) -- */
+  if (path === '/public/jadwal') {
+    return {
+      poliklinik: db.poliklinik.filter((p) => p.aktif === 1).map((p) => ({
+        id: p.id, nama: p.nama,
+        dokter: db.dokter.filter((d) => d.aktif === 1 && d.poliklinik_id === p.id).map((d) => ({
+          id: d.id, nama: d.nama,
+          jadwal: db.jadwal.filter((j) => j.dokter_id === d.id).sort((a, c) => a.hari - c.hari)
+            .map((j) => ({ hari: j.hari, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai })),
+        })),
+      })),
+    };
+  }
+  if (path.startsWith('/public/akun/') && method === 'POST') {
+    const sessions = (db.psessions ||= {});
+    if (path === '/public/akun/keluar') { delete sessions[token ?? '']; save(db); return { ok: true }; }
+    const nik = str(b.nik), sandi = String(b.password ?? '');
+    let p = db.pasien.find((x) => x.nik === nik);
+    const key = `portal:${nik}`, lock = loginFails[key];
+    if (lock && lock.until > Date.now()) fail(429, 'Terlalu banyak percobaan gagal. Coba lagi sebentar.');
+    const tolak = (msg: string): never => {
+      const g = (loginFails[key] ||= { n: 0, until: 0 });
+      if (++g.n >= MAX_FAILS) { g.n = 0; g.until = Date.now() + LOCK_MS; }
+      return fail(401, msg);
+    };
+    if (path === '/public/akun/daftar') {
+      if (sandi.length < 8) fail(400, 'Kata sandi minimal 8 karakter.');
+      if (p?.pass_hash) fail(409, 'NIK ini sudah punya akun. Silakan masuk.');
+      if (p && p.tanggal_lahir !== str(b.tanggal_lahir)) tolak('Data tidak cocok dengan rekam medis. Hubungi petugas klinik.');
+      if (!p) {
+        const data = checkPasien(db, b, 0);
+        const id = nextId(db, 'pasien');
+        p = { id, no_rm: noRm(id), no_bpjs: null, created_at: nowStamp(), ...data };
+        db.pasien.push(p);
+      }
+      p.salt = rand(16);
+      p.pass_hash = await hash(sandi, p.salt);
+    } else if (path === '/public/akun/masuk') {
+      if (!p?.pass_hash || (await hash(sandi, p.salt ?? '')) !== p.pass_hash) tolak('NIK atau kata sandi salah.');
+    } else return fail(404, 'Endpoint tidak ditemukan.');
+    delete loginFails[key];
+    Object.keys(sessions).forEach((t) => { if (sessions[t].exp < Date.now()) delete sessions[t]; });
+    const tk = rand(24);
+    sessions[tk] = { uid: p!.id, exp: Date.now() + 12 * 36e5 };
+    save(db);
+    return { token: tk };
+  }
+  if (path.startsWith('/public/pasien/') && method === 'POST') {
+    const s = db.psessions?.[token ?? ''];
+    const pasien = s && s.exp > Date.now() ? find(db.pasien, s.uid) : null;
+    if (!pasien) return fail(401, 'Silakan masuk terlebih dahulu.');
+    if (path === '/public/pasien/daftar') {
+      const tgl = str(b.tanggal_kunjungan);
+      const max = new Date(); max.setDate(max.getDate() + MAX_HARI_DAFTAR);
+      if (tgl > isoDate(max)) fail(400, `Pendaftaran online paling jauh ${MAX_HARI_DAFTAR} hari ke depan.`);
+      if (tgl === today()) {
+        const jam = nowStamp().slice(11, 16), hr = isoWeekday(tgl);
+        if (!db.jadwal.some((j) => j.dokter_id === Number(b.dokter_id) && j.hari === hr && j.jam_selesai > jam)) {
+          fail(400, 'Jam praktik dokter hari ini sudah berakhir. Pilih tanggal lain.');
+        }
+      }
+      const v = createVisit(db, pasien, b, db.kunjungan.some((x) => x.pasien_id === pasien.id) ? 'lama' : 'baru');
+      save(db);
+      return { pendaftaran: v };
+    }
+    if (path === '/public/pasien/batal') {
+      const v = find(db.kunjungan, b.id);
+      if (!v || v.pasien_id !== pasien.id) return fail(404, 'Pendaftaran tidak ditemukan.');
+      if (v.status !== 'menunggu' || v.tanggal_kunjungan < today()) fail(409, 'Pendaftaran ini tidak dapat dibatalkan.');
+      db.kunjungan = db.kunjungan.filter((x) => x.id !== v.id);
+      save(db);
+      return { nomor_antrean: v.nomor_antrean };
+    }
+    if (path === '/public/pasien/saya') {
+      const kunjungan = db.kunjungan.filter((v) => v.pasien_id === pasien.id)
+        .sort((a, c) => c.tanggal_kunjungan.localeCompare(a.tanggal_kunjungan) || c.id - a.id)
+        .map((v) => {
+          const e = enrich(db, v);
+          return {
+            id: v.id, tanggal: v.tanggal_kunjungan, nomor_antrean: v.nomor_antrean, status: v.status,
+            poliklinik: e.poliklinik_nama, dokter: e.dokter_nama,
+            di_depan: db.kunjungan.filter((x) => x.tanggal_kunjungan === v.tanggal_kunjungan &&
+              x.poliklinik_id === v.poliklinik_id && x.status === 'menunggu' && x.urutan_poli < v.urutan_poli).length,
+          };
+        });
+      return { nama: pasien.nama, no_rm: pasien.no_rm, hari_ini: today(), kunjungan };
+    }
+    return fail(404, 'Endpoint tidak ditemukan.');
+  }
+  if (path === '/public/dokter-praktik' || path === '/master/dokter-praktik') {
+    const hr = validDate(q.tanggal) ? isoWeekday(q.tanggal) : null;
+    const dokter = !hr ? [] : db.dokter
+      .filter((d) => d.aktif === 1 && d.poliklinik_id === Number(q.poliklinik_id))
+      .map((d) => {
+        const j = db.jadwal.filter((x) => x.dokter_id === d.id && x.hari === hr).sort((a, c) => (a.jam_mulai < c.jam_mulai ? -1 : 1))[0];
+        return j ? { id: d.id, nama: d.nama, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return { dokter, hari: hr };
+  }
+
   /* -- wajib login -- */
   const user = sessionUser(db, token);
   if (!user) return fail(401, 'Sesi telah berakhir atau tidak valid. Silakan login kembali.');
@@ -359,17 +461,6 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
     };
   }
   if (path === '/master/poliklinik') return { poliklinik: db.poliklinik.filter((p) => p.aktif === 1) };
-  if (path === '/master/dokter-praktik') {
-    const hr = validDate(q.tanggal) ? isoWeekday(q.tanggal) : null;
-    const dokter = !hr ? [] : db.dokter
-      .filter((d) => d.aktif === 1 && d.poliklinik_id === Number(q.poliklinik_id))
-      .map((d) => {
-        const j = db.jadwal.filter((x) => x.dokter_id === d.id && x.hari === hr).sort((a, c) => (a.jam_mulai < c.jam_mulai ? -1 : 1))[0];
-        return j ? { id: d.id, nama: d.nama, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai } : null;
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-    return { dokter, hari: hr };
-  }
   if (path === '/pendaftaran/hari-ini') {
     const tg = validDate(q.tanggal) ? q.tanggal : today();
     const cc = counters(db, tg, 0);

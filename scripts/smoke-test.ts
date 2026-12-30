@@ -52,6 +52,18 @@ assert.equal(prakMinggu.length, 1);
 for (let i = 0; i < 5; i++) await status(call('POST', '/auth/login', { username: 'petugas', password: 'salah' }));
 assert.equal(await status(call('POST', '/auth/login', { username: 'petugas', password: 'abcdef' })), 429);
 
+// portal pasien: cek antrean, verifikasi, batal
+const akun = { nik: body.nik, tanggal_lahir: body.tanggal_lahir, password: 'sandipasien' };
+const pk = (await call('POST', '/public/akun/daftar', akun)).token as string;
+assert.equal(await status(call('POST', '/public/akun/daftar', akun)), 409);
+assert.equal(await status(call('POST', '/public/akun/masuk', { ...akun, password: 'salah' })), 401);
+assert.equal(await status(call('POST', '/public/pasien/saya', {})), 401);
+assert.equal(await status(call('GET', '/users', undefined, pk)), 401);
+const reg2 = (await call('POST', '/public/pasien/daftar', { ...body, poliklinik_id: 2, dokter_id: 3, jenis_penjamin: 'umum' }, pk)).pendaftaran as { id: number };
+assert.equal((await call('POST', '/public/pasien/saya', {}, pk)).no_rm, 'RM-000001');
+assert.equal(await status(call('POST', '/public/pasien/batal', { id: 1 }, pk)), 409);
+assert.equal(await status(call('POST', '/public/pasien/batal', { id: reg2.id }, pk)), 200);
+
 // data rusak tidak ditimpa diam-diam
 store['sip_klinik_rahayu_db_v1'] = '{rusak';
 assert.equal(await status(call('GET', '/auth/setup-status')), 500);
