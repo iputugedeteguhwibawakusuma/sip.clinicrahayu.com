@@ -210,7 +210,7 @@ function createVisit(db: Database, pasien: Pasien, b: Body, jenis: JenisPasien):
     urutan_harian: c.urut, urutan_poli: c.urutPoli, no_kunjungan: noKunjungan(tgl, c.urut),
     nomor_antrean: `${poli!.kode}-${pad(c.urutPoli, 3)}`, jenis_pasien: jenis, jenis_penjamin: pen,
     no_bpjs: pen === 'bpjs' ? bpjs : null, no_rujukan: pen === 'bpjs' ? ruj : null,
-    status: 'menunggu', waktu_dipanggil: null, waktu_selesai: null, created_at: nowStamp(),
+    sumber: 'loket', status: 'menunggu', waktu_dipanggil: null, waktu_selesai: null, created_at: nowStamp(),
   };
   db.kunjungan.push(v);
   return enrich(db, v);
@@ -385,6 +385,7 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
         }
       }
       const v = createVisit(db, pasien, b, db.kunjungan.some((x) => x.pasien_id === pasien.id) ? 'lama' : 'baru');
+      find(db.kunjungan, v.id)!.sumber = v.sumber = 'online';
       save(db);
       return { pendaftaran: v };
     }
@@ -461,6 +462,14 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
     };
   }
   if (path === '/master/poliklinik') return { poliklinik: db.poliklinik.filter((p) => p.aktif === 1) };
+  if (path === '/pendaftaran/online') {
+    // Data lama belum punya `sumber`: anggap online bila pasiennya punya akun portal.
+    const rows = db.kunjungan
+      .filter((v) => v.tanggal_kunjungan >= today() && (v.sumber === 'online' || (!v.sumber && !!find(db.pasien, v.pasien_id)?.pass_hash)))
+      .sort((x, y) => x.tanggal_kunjungan.localeCompare(y.tanggal_kunjungan) || x.urutan_harian - y.urutan_harian)
+      .map((v) => ({ ...enrich(db, v), no_telepon: find(db.pasien, v.pasien_id)?.no_telepon ?? '' }));
+    return { pendaftaran: rows };
+  }
   if (path === '/pendaftaran/hari-ini') {
     const tg = validDate(q.tanggal) ? q.tanggal : today();
     const cc = counters(db, tg, 0);

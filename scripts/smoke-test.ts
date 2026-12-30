@@ -61,6 +61,8 @@ assert.equal(await status(call('POST', '/public/pasien/saya', {})), 401);
 assert.equal(await status(call('GET', '/users', undefined, pk)), 401);
 const reg2 = (await call('POST', '/public/pasien/daftar', { ...body, poliklinik_id: 2, dokter_id: 3, jenis_penjamin: 'umum' }, pk)).pendaftaran as { id: number };
 assert.equal((await call('POST', '/public/pasien/saya', {}, pk)).no_rm, 'RM-000001');
+assert.equal(((await call('GET', '/pendaftaran/online', undefined, t)).pendaftaran as { sumber?: string }[]).filter((x) => x.sumber === 'online').length, 1);
+assert.equal(await status(call('GET', '/pendaftaran/online', undefined, pk)), 401);
 assert.equal(await status(call('POST', '/public/pasien/batal', { id: 1 }, pk)), 409);
 assert.equal(await status(call('POST', '/public/pasien/batal', { id: reg2.id }, pk)), 200);
 

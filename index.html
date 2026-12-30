@@ -1839,6 +1839,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         '/pendaftaran/pasien-lama': 'pendaftaran-lama',
         '/pasien': 'pasien',
         '/riwayat-kunjungan': 'riwayat-kunjungan',
+        '/pendaftaran-online': 'online',
         '/antrean': 'antrean',
         '/pengguna': 'users',
         '/poliklinik': 'poliklinik',
@@ -1854,6 +1855,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         'pendaftaran-lama': '/pendaftaran/pasien-lama',
         pasien: '/pasien',
         'riwayat-kunjungan': '/riwayat-kunjungan',
+        online: '/pendaftaran-online',
         antrean: '/antrean',
         users: '/pengguna',
         poliklinik: '/poliklinik',
@@ -1870,6 +1872,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         'pendaftaran-lama': 'Pendaftaran Pasien Lama',
         pasien: 'Data Induk Pasien',
         'riwayat-kunjungan': 'Riwayat Kunjungan & Data Harian',
+        online: 'Pendaftaran Online',
         antrean: 'Panel Antrean Poliklinik',
         users: 'Kelola Pengguna',
         poliklinik: 'Kelola Poliklinik',
@@ -1880,10 +1883,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ADMIN_ROUTES = ['users', 'poliklinik', 'dokter', 'jadwal', 'laporan'];
-      var PETUGAS_ROUTES = ['pendaftaran', 'pendaftaran-lama', 'pasien', 'riwayat-kunjungan', 'antrean'];
+      var PETUGAS_ROUTES = ['online', 'pendaftaran', 'pendaftaran-lama', 'pasien', 'riwayat-kunjungan', 'antrean'];
 
       var NAV_ITEMS = [
         { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', roles: ['admin', 'petugas'], group: 'utama' },
+        { id: 'online', label: 'Pendaftaran Online', icon: 'monitor', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'pendaftaran', label: 'Daftar Pasien Baru', icon: 'user-plus', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'pendaftaran-lama', label: 'Daftar Pasien Lama', icon: 'user-check', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'antrean', label: 'Antrean Poliklinik', icon: 'clipboard', roles: ['petugas', 'admin'], group: 'pelayanan' },
@@ -2355,6 +2359,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             jenis_penjamin: pen,
             no_bpjs: pen === "bpjs" ? bpjs : null,
             no_rujukan: pen === "bpjs" ? ruj : null,
+            sumber: "loket",
             status: "menunggu",
             waktu_dipanggil: null,
             waktu_selesai: null,
@@ -2555,6 +2560,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                 }
               }
               const v = createVisit(db, pasien, b, db.kunjungan.some((x) => x.pasien_id === pasien.id) ? "lama" : "baru");
+              find(db.kunjungan, v.id).sumber = v.sumber = "online";
               save(db);
               return { pendaftaran: v };
             }
@@ -2633,6 +2639,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             };
           }
           if (path === "/master/poliklinik") return { poliklinik: db.poliklinik.filter((p) => p.aktif === 1) };
+          if (path === "/pendaftaran/online") {
+            const rows = db.kunjungan.filter((v) => {
+              var _a2;
+              return v.tanggal_kunjungan >= today() && (v.sumber === "online" || !v.sumber && !!((_a2 = find(db.pasien, v.pasien_id)) == null ? void 0 : _a2.pass_hash));
+            }).sort((x, y) => x.tanggal_kunjungan.localeCompare(y.tanggal_kunjungan) || x.urutan_harian - y.urutan_harian).map((v) => {
+              var _a2, _b2;
+              return { ...enrich(db, v), no_telepon: (_b2 = (_a2 = find(db.pasien, v.pasien_id)) == null ? void 0 : _a2.no_telepon) != null ? _b2 : "" };
+            });
+            return { pendaftaran: rows };
+          }
           if (path === "/pendaftaran/hari-ini") {
             const tg = validDate(q.tanggal) ? q.tanggal : today();
             const cc = counters(db, tg, 0);
@@ -4421,6 +4437,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           case 'pendaftaran': renderRegistrationPage(container, 'baru'); break;
           case 'pendaftaran-lama': renderRegistrationPage(container, 'lama'); break;
           case 'pasien': renderPatientsPage(container); break;
+          case 'online': renderOnlinePage(container); break;
           case 'riwayat-kunjungan': renderVisitHistoryPage(container); break;
           case 'antrean': renderQueuePanelPage(container); break;
           case 'users': renderUsersPage(container); break;
@@ -6169,6 +6186,30 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       /* ======================================================================
          14. VISIT HISTORY & DAILY PATIENT DATA PAGE
          ====================================================================== */
+      function renderOnlinePage(root) {
+        root.innerHTML = '<div class="stack-md"><h1 class="font-display text-lg font-bold">Pendaftaran Online</h1>' +
+          (window.SIP_SERVER ? '<p class="text-sm text-muted">Pendaftaran dari portal pasien, hari ini dan seterusnya. Diperbarui otomatis tiap 5 detik.</p>'
+            : '<div class="alert alert-error"><span>Mode lokal: hanya pendaftaran dari browser ini yang tampil. Agar pendaftaran dari HP pasien masuk, jalankan versi server (npm start).</span></div>') +
+          '<div id="online-list" class="card" style="overflow-x:auto;padding:1rem;">Memuat…</div></div>';
+        var box = root.querySelector('#online-list'), last = '';
+        function load() {
+          apiRequest('/pendaftaran/online').then(function (r) {
+            var rows = r.pendaftaran;
+            var html = rows.length ? '<p class="font-bold">' + rows.length + ' pendaftaran</p><table class="w-full text-sm" style="min-width:44rem;text-align:left;"><thead><tr>' +
+              ['Tanggal', 'Antrean', 'Nama pasien', 'No. RM', 'Telepon', 'Poli / Dokter', 'Penjamin', 'Status', 'Didaftarkan'].map(function (t) { return '<th style="padding:.5rem;">' + t + '</th>'; }).join('') +
+              '</tr></thead><tbody>' + rows.map(function (v) {
+                return '<tr style="border-top:1px solid var(--slate-200);">' +
+                  [v.tanggal_kunjungan, v.nomor_antrean, v.nama_pasien, v.no_rm, v.no_telepon || '-', v.poliklinik_nama + ' / ' + v.dokter_nama,
+                    v.jenis_penjamin === 'bpjs' ? 'BPJS ' + v.no_bpjs + ', rujukan ' + v.no_rujukan : 'Umum', v.status, v.created_at
+                  ].map(function (c) { return '<td style="padding:.5rem;">' + escapeHtml(c) + '</td>'; }).join('') + '</tr>';
+              }).join('') + '</tbody></table>' : '<p class="text-muted">Belum ada pendaftaran online.</p>';
+            if (html !== last) { last = html; box.innerHTML = html; }
+          }).catch(function (e) { last = ''; box.textContent = e.message; });
+        }
+        load();
+        registerInterval(load, 5000);
+      }
+
       function renderVisitHistoryPage(root) {
         var today = getTodayClinicDate();
         var vhState = {

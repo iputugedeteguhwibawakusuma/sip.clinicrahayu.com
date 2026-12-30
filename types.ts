@@ -26,7 +26,7 @@ export interface Kunjungan {
   id: number; pasien_id: number; poliklinik_id: number; dokter_id: number; tanggal_kunjungan: string;
   urutan_harian: number; urutan_poli: number; no_kunjungan: string; nomor_antrean: string;
   jenis_pasien: JenisPasien; jenis_penjamin: Penjamin; no_bpjs: string | null; no_rujukan: string | null;
-  status: StatusAntrean; waktu_dipanggil: string | null; waktu_selesai: string | null; created_at: string;
+  sumber?: 'online' | 'loket'; status: StatusAntrean; waktu_dipanggil: string | null; waktu_selesai: string | null; created_at: string;
 }
 export interface KunjunganDetail extends Kunjungan {
   no_rm?: string; nama_pasien?: string; nik?: string; jenis_kelamin?: 'L' | 'P';
