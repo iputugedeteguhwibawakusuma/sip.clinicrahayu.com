@@ -1403,6 +1403,8 @@
     .portal form, .portal label { display: flex; flex-direction: column; gap: .4rem; }
     .portal form { gap: .9rem; }
     .portal-no { font-family: var(--font-display); font-size: 3rem; font-weight: 800; color: var(--teal-700); }
+    .portal h1 { font-size: 1.25rem; line-height: 1.3; }
+    html.server #mode-pin-btn, html.server [data-open-pin], html.server #setup-pin { display: none; }
     .peran-pilih { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-bottom: .75rem; }
   </style>
 </head>
@@ -1811,6 +1813,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       /* ======================================================================
          1. CONFIG, CONSTANTS & ICON REGISTRY
          ====================================================================== */
+      if (window.SIP_SERVER) document.documentElement.className += ' server';
       var IS_FILE_PROTOCOL = true; /* routing berbasis hash (#/...) agar aman di GitHub Pages */
       var FILE_TOKEN_KEY = 'sip_klinik_session_token';
       var DB_STORAGE_KEY = 'sip_klinik_rahayu_db_v1';
@@ -3795,7 +3798,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                 '<h2 class="font-display font-bold" style="font-size:1.35rem;">Masuk ke Sistem</h2>' +
               '</div>' +
             '</div>' +
-            '<p class="text-sm text-muted" style="margin-bottom:1.125rem;">Pilih akun staf atau masukkan username untuk masuk menggunakan kata sandi maupun PIN cepat.</p>' +
+            '<p class="text-sm text-muted" style="margin-bottom:1.125rem;">Pilih akun staf atau masukkan username untuk masuk menggunakan kata sandi' + (window.SIP_SERVER ? '' : ' maupun PIN cepat') + '.</p>' +
             profilesHtml +
             '<div class="segmented segmented-full" style="margin-bottom:1rem;">' +
               '<button type="button" id="mode-pass-btn" class="seg-btn ' + (localState.loginMode === 'password' ? 'active' : '') + '">' + icon('lock', 'icon-sm') + '<span>Kata Sandi</span></button>' +
@@ -7438,7 +7441,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         function $(s) { return body.querySelector(s); }
         function say(text, ok) { msg.innerHTML = text ? '<div class="alert ' + (ok ? 'alert-success' : 'alert-error') + '"><span>' + escapeHtml(text) + '</span></div>' : ''; }
         function api(path, data) { return apiRequest(path, { method: data ? 'POST' : 'GET', body: data, token: token, skipUnauthorizedHandler: true }); }
-        function field(label, name, attr) { return '<label class="form-label">' + label + '<input class="form-input" name="' + name + '" ' + (attr || 'required') + '></label>'; }
+        function field(label, name, attr) { return '<label class="form-label">' + label + '<input class="form-input" name="' + name + '" ' + (attr === undefined ? 'required' : attr) + '></label>'; }
         function select(label, name, opts) { return '<label class="form-label">' + label + '<select class="form-input" name="' + name + '" required>' + opts + '</select></label>'; }
         function option(v, t) { return '<option value="' + escapeHtml(v) + '">' + escapeHtml(t) + '</option>'; }
         function values(form) { var o = {}; new FormData(form).forEach(function (v, k) { o[k] = v; }); return o; }
@@ -7464,10 +7467,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             field('Tanggal kunjungan', 'tanggal_kunjungan', 'required type="date" min="' + ymd(now) + '" max="' + ymd(max) + '" value="' + ymd(now) + '"') +
             select('Dokter', 'dokter_id', option('', 'Pilih poliklinik dulu')) +
             select('Penjamin', 'jenis_penjamin', option('umum', 'Umum') + option('bpjs', 'BPJS')) +
-            '<div id="pt-bpjs" hidden>' + field('Nomor kartu BPJS (13 digit)', 'no_bpjs', 'inputmode="numeric" maxlength="13"') + field('Nomor rujukan', 'no_rujukan', '') + '</div>' +
+            '<div id="pt-bpjs" hidden>' + field('Nomor kartu BPJS (13 digit)', 'no_bpjs', 'inputmode="numeric" pattern="\\d{13}" maxlength="13"') + field('Nomor rujukan', 'no_rujukan', '') + '</div>' +
             '<button type="submit" class="btn btn-primary">Ambil nomor antrean</button></form>';
           var form = $('form'), f = form.elements;
-          f.jenis_penjamin.onchange = function () { $('#pt-bpjs').hidden = f.jenis_penjamin.value !== 'bpjs'; };
+          f.jenis_penjamin.onchange = function () { var bpjs = f.jenis_penjamin.value === 'bpjs'; $('#pt-bpjs').hidden = !bpjs; f.no_bpjs.required = f.no_rujukan.required = bpjs; };
           api('/public/jadwal').then(function (r) {
             f.poliklinik_id.innerHTML = option('', 'Pilih poliklinik') + r.poliklinik.map(function (p) { return option(p.id, p.nama); }).join('');
           }).catch(function (e) { say(e.message); });
@@ -7538,7 +7541,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             .catch(function (e) { say(e.message); });
         };
         root.querySelector('#pt-exit').onclick = function () { var done = function () { setToken(''); navigate('dashboard'); }; api('/public/akun/keluar', {}).then(done, done); };
-        registerInterval(function () { if (tab === 'antrean' && token && !body.querySelector('form')) loadMine(); }, 5000);
+        registerInterval(function () { if (tab === 'antrean' && token && !body.querySelector('form') && body.textContent.indexOf('Ya, batalkan') < 0) loadMine(); }, 5000);
         show('daftar');
       }
 
