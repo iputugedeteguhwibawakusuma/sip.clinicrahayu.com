@@ -699,14 +699,18 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
     if (method === 'DELETE') { db.jadwal = db.jadwal.filter((j) => j.id !== ej!.id); save(db); return { ok: true }; }
     const hari = Number(b.hari);
     if (!find(db.dokter, b.dokter_id) || !(hari >= 1 && hari <= 7)) fail(400, 'Dokter dan hari praktik wajib dipilih.');
-    if (!/^\d{2}:\d{2}$/.test(b.jam_mulai || '') || !/^\d{2}:\d{2}$/.test(b.jam_selesai || '') || b.jam_selesai <= b.jam_mulai) {
-      fail(400, 'Jam selesai harus lebih besar dari jam mulai.');
+    const jamValid = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const mulai = str(b.jam_mulai), akhir = str(b.jam_selesai) === '00:00' ? '23:59' : str(b.jam_selesai);
+    if (!jamValid.test(mulai) || !jamValid.test(akhir) || mulai === akhir) {
+      fail(400, 'Isi jam mulai dan jam selesai yang berbeda. Untuk 24 jam, pakai 00:00 sampai 23:59.');
     }
-    if (!SESI.some(([m, n]) => b.jam_mulai! >= m && b.jam_selesai! <= n)) {
-      fail(400, 'Jam praktik harus di dalam sesi 08.00–14.00 atau 14.00–21.30.');
-    }
-    const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: String(b.jam_mulai), jam_selesai: String(b.jam_selesai) };
+    // Sif lewat tengah malam disimpan sebagai dua jadwal: hari ini dan hari berikutnya.
+    const lewat = akhir < mulai;
+    const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: mulai, jam_selesai: lewat ? '23:59' : akhir };
     if (ej) Object.assign(ej, jd); else { ej = { id: nextId(db, 'jadwal'), ...jd }; db.jadwal.push(ej); }
+    if (lewat) {
+      db.jadwal.push({ id: nextId(db, 'jadwal'), dokter_id: jd.dokter_id, hari: (hari % 7) + 1, jam_mulai: '00:00', jam_selesai: akhir });
+    }
     save(db);
     return { jadwal: ej };
   }

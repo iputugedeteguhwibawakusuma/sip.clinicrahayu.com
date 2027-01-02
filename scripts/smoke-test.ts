@@ -67,7 +67,6 @@ assert.equal(await status(call('POST', '/public/pasien/batal', { id: 1 }, pk)), 
 assert.equal(await status(call('POST', '/public/pasien/batal', { id: reg2.id }, pk)), 200);
 
 // jam praktik 14.00–21.30, berlaku untuk umum dan BPJS
-assert.equal(await status(call('POST', '/jadwal', { dokter_id: 1, hari: 1, jam_mulai: '07:00', jam_selesai: '14:00' }, t)), 400);
 const Asli = Date;
 const setJam = (h: number, m: number) => {
   const tetap = new Asli(senin); tetap.setHours(h, m, 0, 0);
@@ -113,6 +112,15 @@ store['sip_klinik_rahayu_db_v1'] = JSON.stringify(lama);
 await call('GET', '/auth/setup-status');
 const baru = JSON.parse(store['sip_klinik_rahayu_db_v1']).jadwal as { jam_mulai: string }[];
 assert.deepEqual(baru.map((j) => j.jam_mulai), ['08:00', '14:00']);
+
+// jadwal 24 jam, termasuk sif lewat tengah malam (Minggu -> Senin)
+const adm = (await call('POST', '/auth/login', { username: 'admin', password: 'rahasia1' })).token as string;
+await call('POST', '/jadwal', { dokter_id: 2, hari: 7, jam_mulai: '21:30', jam_selesai: '08:00' }, adm);
+await call('POST', '/jadwal', { dokter_id: 3, hari: 2, jam_mulai: '00:00', jam_selesai: '00:00' }, adm);
+const semua = JSON.parse(store['sip_klinik_rahayu_db_v1']).jadwal as { dokter_id: number; hari: number; jam_mulai: string; jam_selesai: string }[];
+const ada = (d: number, h: number, m: string, n: string) => semua.some((j) => j.dokter_id === d && j.hari === h && j.jam_mulai === m && j.jam_selesai === n);
+assert.ok(ada(2, 7, '21:30', '23:59') && ada(2, 1, '00:00', '08:00') && ada(3, 2, '00:00', '23:59'));
+assert.equal(await status(call('POST', '/jadwal', { dokter_id: 1, hari: 1, jam_mulai: '09:00', jam_selesai: '09:00' }, adm)), 400);
 
 // data rusak tidak ditimpa diam-diam
 store['sip_klinik_rahayu_db_v1'] = '{rusak';

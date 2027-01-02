@@ -2918,17 +2918,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             }
             const hari = Number(b.hari);
             if (!find(db.dokter, b.dokter_id) || !(hari >= 1 && hari <= 7)) fail(400, "Dokter dan hari praktik wajib dipilih.");
-            if (!/^\d{2}:\d{2}$/.test(b.jam_mulai || "") || !/^\d{2}:\d{2}$/.test(b.jam_selesai || "") || b.jam_selesai <= b.jam_mulai) {
-              fail(400, "Jam selesai harus lebih besar dari jam mulai.");
+            const jamValid = /^([01]\d|2[0-3]):[0-5]\d$/;
+            const mulai = str(b.jam_mulai), akhir = str(b.jam_selesai) === "00:00" ? "23:59" : str(b.jam_selesai);
+            if (!jamValid.test(mulai) || !jamValid.test(akhir) || mulai === akhir) {
+              fail(400, "Isi jam mulai dan jam selesai yang berbeda. Untuk 24 jam, pakai 00:00 sampai 23:59.");
             }
-            if (!SESI.some(([m2, n]) => b.jam_mulai >= m2 && b.jam_selesai <= n)) {
-              fail(400, "Jam praktik harus di dalam sesi 08.00–14.00 atau 14.00–21.30.");
-            }
-            const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: String(b.jam_mulai), jam_selesai: String(b.jam_selesai) };
+            const lewat = akhir < mulai;
+            const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: mulai, jam_selesai: lewat ? "23:59" : akhir };
             if (ej) Object.assign(ej, jd);
             else {
               ej = { id: nextId(db, "jadwal"), ...jd };
               db.jadwal.push(ej);
+            }
+            if (lewat) {
+              db.jadwal.push({ id: nextId(db, "jadwal"), dokter_id: jd.dokter_id, hari: hari % 7 + 1, jam_mulai: "00:00", jam_selesai: akhir });
             }
             save(db);
             return { jadwal: ej };
@@ -7253,9 +7256,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                   '<div class="form-group"><label class="form-label" for="jdm-dokter">Dokter <span class="req">*</span></label><select id="jdm-dokter" required class="form-select">' + dokOpts + '</select></div>' +
                   '<div class="form-group"><label class="form-label" for="jdm-hari">Hari Praktik <span class="req">*</span></label><select id="jdm-hari" required class="form-select">' + hariOpts + '</select></div>' +
                   '<div class="grid-2">' +
-                    '<div class="form-group"><label class="form-label" for="jdm-mulai">Jam Mulai <span class="req">*</span></label><input id="jdm-mulai" type="time" min="08:00" max="21:30" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_mulai : '08:00') + '" /></div>' +
-                    '<div class="form-group"><label class="form-label" for="jdm-selesai">Jam Selesai <span class="req">*</span></label><input id="jdm-selesai" type="time" min="08:00" max="21:30" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_selesai : '14:00') + '" /></div>' +
+                    '<div class="form-group"><label class="form-label" for="jdm-mulai">Jam Mulai <span class="req">*</span></label><input id="jdm-mulai" type="time" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_mulai : '08:00') + '" /></div>' +
+                    '<div class="form-group"><label class="form-label" for="jdm-selesai">Jam Selesai <span class="req">*</span></label><input id="jdm-selesai" type="time" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_selesai : '14:00') + '" /></div>' +
                   '</div>' +
+                  '<p class="form-help">Bisa 24 jam (00:00–23:59). Jika jam selesai lebih kecil dari jam mulai, sif dilanjutkan ke hari berikutnya.</p>' +
                   '<div class="flex justify-end gap-2" style="padding-top:0.75rem;border-top:1px solid var(--slate-200);">' +
                     '<button type="button" id="jdm-cancel" class="btn btn-secondary btn-sm">Batal</button>' +
                     '<button type="submit" id="jdm-save" class="btn btn-primary btn-sm">Simpan</button>' +
