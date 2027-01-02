@@ -1832,7 +1832,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var PATH_TO_ROUTE = {
-        '/': 'menu', '/menu': 'menu', '/registrasi': 'registrasi', '/check-in': 'checkin', '/progress': 'progress',
+        '/': 'menu', '/menu': 'menu', '/registrasi': 'registrasi', '/check-in': 'checkin', '/progress': 'progress', '/portal-pasien': 'portal', '/rekam-medis': 'rekam', '/kasir': 'kasir',
         '/dashboard': 'dashboard',
         '/pendaftaran': 'pendaftaran',
         '/pendaftaran/pasien-baru': 'pendaftaran',
@@ -1850,7 +1850,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ROUTE_TO_PATH = {
-        menu: '/menu', registrasi: '/registrasi', checkin: '/check-in', progress: '/progress',
+        menu: '/menu', registrasi: '/registrasi', checkin: '/check-in', progress: '/progress', rekam: '/rekam-medis', kasir: '/kasir',
         dashboard: '/dashboard',
         pendaftaran: '/pendaftaran',
         'pendaftaran-lama': '/pendaftaran/pasien-lama',
@@ -1868,7 +1868,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ROUTE_TITLES = {
-        menu: 'Menu Utama', registrasi: 'Pilihan Registrasi', checkin: 'Check-In Pasien', progress: 'Patient Progress',
+        menu: 'Menu Utama', registrasi: 'Pilihan Registrasi', checkin: 'Check-In Pasien', progress: 'Patient Progress', rekam: 'Rekam Medis', kasir: 'POS / Kasir',
         dashboard: 'Dashboard',
         pendaftaran: 'Pendaftaran Pasien Baru',
         'pendaftaran-lama': 'Pendaftaran Pasien Lama',
@@ -1885,7 +1885,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ADMIN_ROUTES = ['users', 'poliklinik', 'dokter', 'jadwal', 'laporan'];
-      var PETUGAS_ROUTES = ['registrasi', 'checkin', 'progress', 'online', 'pendaftaran', 'pendaftaran-lama', 'pasien', 'riwayat-kunjungan', 'antrean'];
+      var PETUGAS_ROUTES = ['rekam', 'kasir', 'registrasi', 'checkin', 'progress', 'online', 'pendaftaran', 'pendaftaran-lama', 'pasien', 'riwayat-kunjungan', 'antrean'];
 
       var NAV_ITEMS = [
         { id: 'menu', label: 'Menu Utama', icon: 'building', roles: ['admin', 'petugas'], group: 'utama' },
@@ -1895,6 +1895,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         { id: 'pasien', label: 'Data Pasien', icon: 'users', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'riwayat-kunjungan', label: 'Riwayat Kunjungan', icon: 'history', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'antrean', label: 'Pelayanan / Antrean', icon: 'clipboard', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'rekam', label: 'Rekam Medis', icon: 'stethoscope', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'kasir', label: 'POS / Kasir', icon: 'clipboard-plus', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'users', label: 'Kelola Pengguna', icon: 'users', roles: ['admin'], group: 'master' },
         { id: 'poliklinik', label: 'Kelola Poliklinik', icon: 'building', roles: ['admin'], group: 'master' },
         { id: 'dokter', label: 'Kelola Dokter', icon: 'stethoscope', roles: ['admin'], group: 'master' },
@@ -2736,6 +2738,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
               sedang_dipanggil: act
             };
           }
+          if ((path === "/antrean/rekam" || path === "/antrean/bayar") && method === "POST") {
+            const cv = find(db.kunjungan, b.id);
+            if (!cv) return fail(404, "Data pendaftaran tidak ditemukan.");
+            if (cv.waktu_checkin === null) fail(409, "Pasien belum check-in.");
+            if (path === "/antrean/rekam") {
+              const [keluhan, diagnosis, resep] = [b.keluhan, b.diagnosis, b.resep].map((x) => str(x).slice(0, 1e3));
+              if (!keluhan || !diagnosis) fail(400, "Keluhan dan diagnosis wajib diisi.");
+              Object.assign(cv, { keluhan, diagnosis, resep });
+            } else {
+              const biaya = Number(b.biaya);
+              if (str(b.biaya) === "" || !Number.isInteger(biaya) || biaya < 0) fail(400, "Biaya harus berupa angka 0 atau lebih.");
+              if (cv.waktu_bayar) fail(409, "Kunjungan ini sudah dibayar.");
+              Object.assign(cv, { biaya, waktu_bayar: nowStamp() });
+            }
+            save(db);
+            return { pendaftaran: enrich(db, cv) };
+          }
           if (path === "/antrean/checkin" && method === "POST") {
             const cv = find(db.kunjungan, b.id);
             if (!cv) return fail(404, "Data pendaftaran tidak ditemukan.");
@@ -3415,9 +3434,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         var hash = window.location.hash || '';
         if (hash.indexOf('#/') === 0) {
           var hp = hash.slice(1).split('?')[0];
-          return PATH_TO_ROUTE[hp] || 'dashboard';
+          return PATH_TO_ROUTE[hp] || 'menu';
         }
-        return PATH_TO_ROUTE[window.location.pathname] || 'dashboard';
+        return PATH_TO_ROUTE[window.location.pathname] || 'menu';
       }
 
       function navigate(target) {
@@ -4387,7 +4406,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           ['Admin', 'Administrasi &amp; registrasi', 'users', 'registrasi'],
           ['Patient Progress', 'Progress pasien', 'history', 'progress'],
           ['Waiting Room', 'Layar antrean pasien', 'monitor', 'layar-antrean'],
-          ['POS', 'Belum tersedia', 'clipboard', ''],
+          ['POS', 'Kasir &amp; pembayaran', 'clipboard', 'kasir'],
           ['Pelayanan', 'Panggil &amp; layani antrean', 'stethoscope', 'antrean'],
           ['Dashboard', 'Laporan &amp; ringkasan', 'dashboard', 'dashboard']
         ]);
@@ -4423,6 +4442,38 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
         load();
         registerInterval(load, 10000);
+      }
+
+      function renderCarePage(container, kasir) {
+        container.innerHTML = '<div class="card card-pad stack-md"><h1 class="page-title">' + (kasir ? 'POS / Kasir' : 'Rekam Medis') + ' · Hari Ini</h1><div id="cr-msg" class="text-sm" role="status"></div><div id="cr-body" class="stack-md">Memuat...</div></div>';
+        var body = container.querySelector('#cr-body'), msg = container.querySelector('#cr-msg');
+        function input(name, label, value, type) {
+          return '<label class="form-label">' + label + '<input class="form-input" name="' + name + '" type="' + (type || 'text') + '" min="0" value="' + escapeHtml(value == null ? '' : String(value)) + '"></label>';
+        }
+        function load() {
+          apiRequest('/pendaftaran/hari-ini').then(function (res) {
+            var rows = (res.pendaftaran || []).filter(function (v) { return v.waktu_checkin !== null; });
+            body.innerHTML = rows.length ? rows.map(function (v) {
+              var head = '<strong>' + escapeHtml(v.nomor_antrean + ' · ' + v.nama_pasien) + '</strong> ' + renderPenjaminBadge(v.jenis_penjamin);
+              if (kasir && v.waktu_bayar) return '<div class="card card-pad">' + head + '<p class="text-sm">Lunas: Rp' + Number(v.biaya).toLocaleString('id-ID') + '</p></div>';
+              return '<form class="card card-pad stack-md" data-id="' + v.id + '">' + head + (kasir
+                ? input('biaya', 'Total biaya (Rp)', v.jenis_penjamin === 'bpjs' ? 0 : 50000, 'number')
+                : input('keluhan', 'Keluhan', v.keluhan) + input('diagnosis', 'Diagnosis', v.diagnosis) + input('resep', 'Resep / tindakan', v.resep)) +
+                '<button type="submit" class="btn btn-primary btn-sm">' + (kasir ? 'Tandai Lunas' : 'Simpan') + '</button></form>';
+            }).join('') : '<p class="text-muted">Belum ada pasien hari ini.</p>';
+            body.querySelectorAll('form').forEach(function (f) {
+              f.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var data = { id: Number(f.getAttribute('data-id')) };
+                new FormData(f).forEach(function (value, key) { data[key] = value; });
+                apiRequest(kasir ? '/antrean/bayar' : '/antrean/rekam', { method: 'POST', body: data })
+                  .then(function () { msg.textContent = 'Tersimpan.'; if (kasir) load(); })
+                  .catch(function (err) { msg.textContent = err.message; });
+              });
+            });
+          }).catch(function (e) { body.textContent = e.message; });
+        }
+        load();
       }
 
       function renderShell(root) {
@@ -4518,6 +4569,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
         switch (state.route) {
           case 'menu': renderMenuPage(container); break;
+          case 'rekam': renderCarePage(container, false); break;
+          case 'kasir': renderCarePage(container, true); break;
           case 'registrasi': renderChoicePage(container); break;
           case 'checkin': renderVisitBoard(container, true); break;
           case 'progress': renderVisitBoard(container, false); break;

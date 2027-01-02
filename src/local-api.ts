@@ -554,6 +554,23 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
       jumlah_menunggu: count(items, 'menunggu'), jumlah_selesai: count(items, 'selesai'), sedang_dipanggil: act,
     };
   }
+  if ((path === '/antrean/rekam' || path === '/antrean/bayar') && method === 'POST') {
+    const cv = find(db.kunjungan, b.id);
+    if (!cv) return fail(404, 'Data pendaftaran tidak ditemukan.');
+    if (cv.waktu_checkin === null) fail(409, 'Pasien belum check-in.');
+    if (path === '/antrean/rekam') {
+      const [keluhan, diagnosis, resep] = [b.keluhan, b.diagnosis, b.resep].map((x) => str(x).slice(0, 1000));
+      if (!keluhan || !diagnosis) fail(400, 'Keluhan dan diagnosis wajib diisi.');
+      Object.assign(cv, { keluhan, diagnosis, resep });
+    } else {
+      const biaya = Number(b.biaya);
+      if (str(b.biaya) === '' || !Number.isInteger(biaya) || biaya < 0) fail(400, 'Biaya harus berupa angka 0 atau lebih.');
+      if (cv.waktu_bayar) fail(409, 'Kunjungan ini sudah dibayar.');
+      Object.assign(cv, { biaya, waktu_bayar: nowStamp() });
+    }
+    save(db);
+    return { pendaftaran: enrich(db, cv) };
+  }
   if (path === '/antrean/checkin' && method === 'POST') {
     const cv = find(db.kunjungan, b.id);
     if (!cv) return fail(404, 'Data pendaftaran tidak ditemukan.');

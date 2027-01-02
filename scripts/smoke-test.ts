@@ -122,6 +122,13 @@ const ada = (d: number, h: number, m: string, n: string) => semua.some((j) => j.
 assert.ok(ada(2, 7, '21:30', '23:59') && ada(2, 1, '00:00', '08:00') && ada(3, 2, '00:00', '23:59'));
 assert.equal(await status(call('POST', '/jadwal', { dokter_id: 1, hari: 1, jam_mulai: '09:00', jam_selesai: '09:00' }, adm)), 400);
 
+// rekam medis dan kasir
+const kid = (await call('POST', '/pendaftaran/pasien-baru', { ...body, nik: '3201010101010099', jenis_penjamin: 'umum' }, adm)).pendaftaran as { id: number };
+assert.equal(await status(call('POST', '/antrean/rekam', { id: kid.id, keluhan: 'Demam' }, adm)), 400);
+assert.equal(await status(call('POST', '/antrean/rekam', { id: kid.id, keluhan: 'Demam', diagnosis: 'ISPA' }, adm)), 200);
+assert.equal(await status(call('POST', '/antrean/bayar', { id: kid.id, biaya: 50000 }, adm)), 200);
+assert.equal(await status(call('POST', '/antrean/bayar', { id: kid.id, biaya: 50000 }, adm)), 409);
+
 // data rusak tidak ditimpa diam-diam
 store['sip_klinik_rahayu_db_v1'] = '{rusak';
 assert.equal(await status(call('GET', '/auth/setup-status')), 500);
