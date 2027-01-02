@@ -9,6 +9,8 @@ import type {
 
 const MAX_HARI_DAFTAR = 14;
 const DB_KEY = 'sip_klinik_rahayu_db_v1';
+const JAM_BUKA = '14:00';
+const JAM_TUTUP = '21:30';
 
 export class ApiError extends Error {
   status: number;
@@ -54,7 +56,7 @@ function nextId(db: Database, k: SeqKey): number {
 /* ---------- penyimpanan ---------- */
 function seed(): Database {
   const db: Database = {
-    v: 1, seq: { user: 0, poli: 0, dokter: 0, jadwal: 0, pasien: 0, kunjungan: 0 },
+    v: 1, jam_versi: 1, seq: { user: 0, poli: 0, dokter: 0, jadwal: 0, pasien: 0, kunjungan: 0 },
     users: [], sessions: {}, poliklinik: [], dokter: [], jadwal: [], pasien: [], kunjungan: [],
   };
   ([['UM', 'Poli Umum'], ['GG', 'Poli Gigi'], ['KIA', 'Poli KIA']] as const).forEach(([kode, nama]) => {
@@ -64,8 +66,8 @@ function seed(): Database {
     .forEach(([poli, nama]) => {
       const d: Dokter = { id: nextId(db, 'dokter'), poliklinik_id: poli, nama, no_telepon: '', aktif: 1 };
       db.dokter.push(d);
-      for (let hari = 1; hari <= 7; hari++) { // Senin–Sabtu 08:00–14:00, Minggu 08:00–12:00
-        db.jadwal.push({ id: nextId(db, 'jadwal'), dokter_id: d.id, hari, jam_mulai: '08:00', jam_selesai: hari === 7 ? '12:00' : '14:00' });
+      for (let hari = 1; hari <= 7; hari++) { // setiap hari 14:00–21:30
+        db.jadwal.push({ id: nextId(db, 'jadwal'), dokter_id: d.id, hari, jam_mulai: JAM_BUKA, jam_selesai: JAM_TUTUP });
       }
     });
   return db;
@@ -82,7 +84,14 @@ function load(): Database {
   if (raw) {
     try {
       const db = JSON.parse(raw) as Database;
-      if (db && db.v === 1 && Array.isArray(db.users) && Array.isArray(db.kunjungan)) return db;
+      if (db && db.v === 1 && Array.isArray(db.users) && Array.isArray(db.kunjungan)) {
+        if (!db.jam_versi) { // sekali saja: jadwal lama dipindah ke jam praktik baru
+          db.jadwal.forEach((j) => { j.jam_mulai = JAM_BUKA; j.jam_selesai = JAM_TUTUP; });
+          db.jam_versi = 1;
+          save(db);
+        }
+        return db;
+      }
     } catch { /* jatuh ke error di bawah */ }
     // Jangan menimpa data yang rusak secara diam-diam: biarkan pengguna memutuskan (coba lagi / reset).
     return fail(500, 'Data lokal aplikasi di browser ini rusak atau tidak dapat dibaca.');
@@ -191,8 +200,11 @@ function createVisit(db: Database, pasien: Pasien, b: Body, jenis: JenisPasien):
   if (!validDate(tgl)) fail(400, 'Tanggal kunjungan tidak valid.');
   if (tgl < today()) fail(400, 'Tanggal kunjungan tidak boleh sebelum hari ini.');
   const hari = isoWeekday(tgl);
-  if (!db.jadwal.some((j) => j.dokter_id === dok!.id && j.hari === hari)) {
-    fail(400, 'Dokter tidak memiliki jadwal praktik pada tanggal tersebut.');
+  const jadwal = db.jadwal.filter((j) => j.dokter_id === dok!.id && j.hari === hari);
+  if (!jadwal.length) fail(400, 'Dokter tidak memiliki jadwal praktik pada tanggal tersebut.');
+  // Berlaku untuk loket dan portal, pasien umum maupun BPJS.
+  if (tgl === today() && !jadwal.some((j) => j.jam_selesai > nowStamp().slice(11, 16))) {
+    fail(400, 'Jam praktik dokter hari ini sudah berakhir. Pilih tanggal lain.');
   }
   const pen = b.jenis_penjamin === 'bpjs' ? 'bpjs' : 'umum';
   const bpjs = str(b.no_bpjs), ruj = str(b.no_rujukan);
@@ -378,12 +390,6 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
       const tgl = str(b.tanggal_kunjungan);
       const max = new Date(); max.setDate(max.getDate() + MAX_HARI_DAFTAR);
       if (tgl > isoDate(max)) fail(400, `Pendaftaran online paling jauh ${MAX_HARI_DAFTAR} hari ke depan.`);
-      if (tgl === today()) {
-        const jam = nowStamp().slice(11, 16), hr = isoWeekday(tgl);
-        if (!db.jadwal.some((j) => j.dokter_id === Number(b.dokter_id) && j.hari === hr && j.jam_selesai > jam)) {
-          fail(400, 'Jam praktik dokter hari ini sudah berakhir. Pilih tanggal lain.');
-        }
-      }
       const v = createVisit(db, pasien, b, db.kunjungan.some((x) => x.pasien_id === pasien.id) ? 'lama' : 'baru');
       find(db.kunjungan, v.id)!.sumber = v.sumber = 'online';
       save(db);
@@ -680,6 +686,9 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
     if (!find(db.dokter, b.dokter_id) || !(hari >= 1 && hari <= 7)) fail(400, 'Dokter dan hari praktik wajib dipilih.');
     if (!/^\d{2}:\d{2}$/.test(b.jam_mulai || '') || !/^\d{2}:\d{2}$/.test(b.jam_selesai || '') || b.jam_selesai <= b.jam_mulai) {
       fail(400, 'Jam selesai harus lebih besar dari jam mulai.');
+    }
+    if (b.jam_mulai < JAM_BUKA || b.jam_selesai > JAM_TUTUP) {
+      fail(400, 'Jam praktik harus di antara 14.00 dan 21.30.');
     }
     const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: String(b.jam_mulai), jam_selesai: String(b.jam_selesai) };
     if (ej) Object.assign(ej, jd); else { ej = { id: nextId(db, 'jadwal'), ...jd }; db.jadwal.push(ej); }

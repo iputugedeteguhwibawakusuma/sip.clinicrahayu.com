@@ -37,6 +37,7 @@ export interface Database {
   v: 1;
   seq: Record<SeqKey, number>;
   users: User[]; sessions: Record<string, Session>; psessions?: Record<string, Session>;
+  jam_versi?: number;
   poliklinik: Poliklinik[]; dokter: Dokter[]; jadwal: Jadwal[]; pasien: Pasien[]; kunjungan: Kunjungan[];
 }
 export interface Stats { total: number; baru: number; lama: number; umum: number; bpjs: number; selesai: number }

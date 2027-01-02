@@ -66,6 +66,35 @@ assert.equal(await status(call('GET', '/pendaftaran/online', undefined, pk)), 40
 assert.equal(await status(call('POST', '/public/pasien/batal', { id: 1 }, pk)), 409);
 assert.equal(await status(call('POST', '/public/pasien/batal', { id: reg2.id }, pk)), 200);
 
+// jam praktik 14.00–21.30, berlaku untuk umum dan BPJS
+assert.equal(await status(call('POST', '/jadwal', { dokter_id: 1, hari: 1, jam_mulai: '08:00', jam_selesai: '14:00' }, t)), 400);
+const Asli = Date;
+const setJam = (h: number, m: number) => {
+  const tetap = new Asli(senin); tetap.setHours(h, m, 0, 0);
+  globalThis.Date = class extends Asli {
+    constructor(...a: unknown[]) { super(...((a.length ? a : [tetap.getTime()]) as [number])); }
+    static now() { return tetap.getTime(); }
+  } as DateConstructor;
+};
+let n = 0;
+for (const pen of ['umum', 'bpjs']) {
+  for (const [h, m, harap] of [[13, 0, 200], [21, 29, 200], [21, 30, 400]]) {
+    setJam(h, m);
+    const masuk = (await call('POST', '/auth/login', { username: 'admin', password: 'rahasia1' })).token as string;
+    const pasienUji = { ...body, nik: `32010101010100${10 + n++}`, jenis_penjamin: pen };
+    assert.equal(await status(call('POST', '/pendaftaran/pasien-baru', pasienUji, masuk)), harap, `${pen} ${h}:${m}`);
+  }
+}
+globalThis.Date = Asli;
+
+// data lama dimigrasikan ke jam baru
+const lama = JSON.parse(store['sip_klinik_rahayu_db_v1']);
+delete lama.jam_versi; lama.jadwal[0].jam_mulai = '08:00'; lama.jadwal[0].jam_selesai = '14:00';
+store['sip_klinik_rahayu_db_v1'] = JSON.stringify(lama);
+await call('GET', '/auth/setup-status');
+const baru = JSON.parse(store['sip_klinik_rahayu_db_v1']).jadwal[0];
+assert.deepEqual([baru.jam_mulai, baru.jam_selesai], ['14:00', '21:30']);
+
 // data rusak tidak ditimpa diam-diam
 store['sip_klinik_rahayu_db_v1'] = '{rusak';
 assert.equal(await status(call('GET', '/auth/setup-status')), 500);

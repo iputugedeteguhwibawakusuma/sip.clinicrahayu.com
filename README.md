@@ -44,7 +44,7 @@ Login petugas: `admin` + kata sandi di atas. Data ada di `data/db.json` (atur `D
 
 ## Penggunaan pertama
 Saat pertama dibuka, aplikasi meminta pembuatan akun **Administrator**. Data contoh (3 poli, 4 dokter
-fiktif, jadwal setiap hari: Senin–Sabtu 08:00–14:00, Minggu 08:00–12:00) dapat diubah lewat menu admin.
+fiktif, jadwal setiap hari: setiap hari 14:00–21:30) dapat diubah lewat menu admin.
 
 ## Ketahanan
 - Login dibatasi: 5 kali salah berturut-turut mengunci percobaan berikutnya selama 30 detik.
