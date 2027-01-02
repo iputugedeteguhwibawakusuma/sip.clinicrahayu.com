@@ -1832,7 +1832,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var PATH_TO_ROUTE = {
-        '/': 'dashboard',
+        '/': 'menu', '/menu': 'menu', '/registrasi': 'registrasi', '/check-in': 'checkin', '/progress': 'progress',
         '/dashboard': 'dashboard',
         '/pendaftaran': 'pendaftaran',
         '/pendaftaran/pasien-baru': 'pendaftaran',
@@ -1850,6 +1850,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ROUTE_TO_PATH = {
+        menu: '/menu', registrasi: '/registrasi', checkin: '/check-in', progress: '/progress',
         dashboard: '/dashboard',
         pendaftaran: '/pendaftaran',
         'pendaftaran-lama': '/pendaftaran/pasien-lama',
@@ -1867,6 +1868,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ROUTE_TITLES = {
+        menu: 'Menu Utama', registrasi: 'Pilihan Registrasi', checkin: 'Check-In Pasien', progress: 'Patient Progress',
         dashboard: 'Dashboard',
         pendaftaran: 'Pendaftaran Pasien Baru',
         'pendaftaran-lama': 'Pendaftaran Pasien Lama',
@@ -1883,20 +1885,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       };
 
       var ADMIN_ROUTES = ['users', 'poliklinik', 'dokter', 'jadwal', 'laporan'];
-      var PETUGAS_ROUTES = ['online', 'pendaftaran', 'pendaftaran-lama', 'pasien', 'riwayat-kunjungan', 'antrean'];
+      var PETUGAS_ROUTES = ['registrasi', 'checkin', 'progress', 'online', 'pendaftaran', 'pendaftaran-lama', 'pasien', 'riwayat-kunjungan', 'antrean'];
 
       var NAV_ITEMS = [
+        { id: 'menu', label: 'Menu Utama', icon: 'building', roles: ['admin', 'petugas'], group: 'utama' },
         { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', roles: ['admin', 'petugas'], group: 'utama' },
-        { id: 'online', label: 'Pendaftaran Online', icon: 'monitor', roles: ['petugas', 'admin'], group: 'pelayanan' },
-        { id: 'pendaftaran', label: 'Daftar Pasien Baru', icon: 'user-plus', roles: ['petugas', 'admin'], group: 'pelayanan' },
-        { id: 'pendaftaran-lama', label: 'Daftar Pasien Lama', icon: 'user-check', roles: ['petugas', 'admin'], group: 'pelayanan' },
-        { id: 'antrean', label: 'Antrean Poliklinik', icon: 'clipboard', roles: ['petugas', 'admin'], group: 'pelayanan' },
-        { id: 'pasien', label: 'Data Induk Pasien', icon: 'users', roles: ['petugas', 'admin'], group: 'pelayanan' },
-        { id: 'riwayat-kunjungan', label: 'Riwayat & Data Harian', icon: 'history', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'registrasi', label: 'Registrasi Pasien', icon: 'user-plus', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'online', label: 'Online Book', icon: 'monitor', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'pasien', label: 'Data Pasien', icon: 'users', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'riwayat-kunjungan', label: 'Riwayat Kunjungan', icon: 'history', roles: ['petugas', 'admin'], group: 'pelayanan' },
+        { id: 'antrean', label: 'Pelayanan / Antrean', icon: 'clipboard', roles: ['petugas', 'admin'], group: 'pelayanan' },
         { id: 'users', label: 'Kelola Pengguna', icon: 'users', roles: ['admin'], group: 'master' },
         { id: 'poliklinik', label: 'Kelola Poliklinik', icon: 'building', roles: ['admin'], group: 'master' },
         { id: 'dokter', label: 'Kelola Dokter', icon: 'stethoscope', roles: ['admin'], group: 'master' },
-        { id: 'jadwal', label: 'Jadwal Praktik', icon: 'calendar-clock', roles: ['admin'], group: 'master' },
+        { id: 'jadwal', label: 'Kalender Jadwal', icon: 'calendar-clock', roles: ['admin'], group: 'master' },
         { id: 'laporan', label: 'Laporan Kunjungan', icon: 'chart', roles: ['admin'], group: 'master' }
       ];
 
@@ -2376,6 +2378,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             no_rujukan: pen === "bpjs" ? ruj : null,
             sumber: "loket",
             status: "menunggu",
+            waktu_checkin: nowStamp(),
             waktu_dipanggil: null,
             waktu_selesai: null,
             created_at: nowStamp()
@@ -2401,6 +2404,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           };
         }
         function queueAction(db, id, action) {
+          var _a;
+          if (action === "panggil" && ((_a = find(db.kunjungan, id)) == null ? void 0 : _a.waktu_checkin) === null) fail(409, "Pasien belum check-in.");
           const v = find(db.kunjungan, id);
           if (!v) return fail(404, "Data antrean tidak ditemukan.");
           if (action === "panggil") {
@@ -2570,6 +2575,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
               if (tgl > isoDate(max)) fail(400, `Pendaftaran online paling jauh ${MAX_HARI_DAFTAR} hari ke depan.`);
               const v = createVisit(db, pasien, b, db.kunjungan.some((x) => x.pasien_id === pasien.id) ? "lama" : "baru");
               find(db.kunjungan, v.id).sumber = v.sumber = "online";
+              find(db.kunjungan, v.id).waktu_checkin = v.waktu_checkin = null;
               save(db);
               return { pendaftaran: v };
             }
@@ -2731,8 +2737,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
               sedang_dipanggil: act
             };
           }
+          if (path === "/antrean/checkin" && method === "POST") {
+            const cv = find(db.kunjungan, b.id);
+            if (!cv) return fail(404, "Data pendaftaran tidak ditemukan.");
+            if (cv.tanggal_kunjungan !== today() || cv.status !== "menunggu" || cv.waktu_checkin !== null) {
+              fail(409, "Pendaftaran ini tidak memerlukan atau tidak dapat check-in.");
+            }
+            cv.waktu_checkin = nowStamp();
+            save(db);
+            return { pendaftaran: enrich(db, cv) };
+          }
           if (path === "/antrean/panggil" && method === "POST") {
-            const nx = db.kunjungan.filter((v) => v.poliklinik_id === Number(b.poliklinik_id) && v.tanggal_kunjungan === (b.tanggal || today()) && v.status === "menunggu").sort(byPoli)[0];
+            const nx = db.kunjungan.filter((v) => v.poliklinik_id === Number(b.poliklinik_id) && v.tanggal_kunjungan === (b.tanggal || today()) && v.status === "menunggu" && v.waktu_checkin !== null).sort(byPoli)[0];
             if (!nx) return fail(404, "Tidak ada antrean yang sedang menunggu.");
             const r = queueAction(db, nx.id, "panggil");
             save(db);
@@ -3776,7 +3792,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                   state.token = res.token;
                   state.user = res.user;
                   saveFileToken(res.token);
-                  navigate('dashboard');
+                  navigate('menu');
                 })
                 .catch(function (err) {
                   localState.error = err.message || 'Gagal mengaktifkan akun Administrator.';
@@ -3974,7 +3990,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                 state.user = res.user;
                 if (remember) saveFileToken(res.token);
                 else saveFileToken(null);
-                navigate('dashboard');
+                navigate('menu');
               })
               .catch(function (err) {
                 localState.error = err.message || 'Gagal masuk ke sistem.';
@@ -4353,6 +4369,60 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           '</div>';
       }
 
+      function renderTiles(container, title, tiles) {
+        container.innerHTML = '<div class="stack-lg"><h1 class="page-title">' + title + '</h1><div class="grid-2">' + tiles.map(function (t) {
+          return '<button type="button" class="card card-pad" style="text-align:left;display:flex;gap:1rem;align-items:center;' + (t[3] ? 'cursor:pointer;' : 'opacity:.55;') + '"' +
+            (t[3] ? ' data-go="' + t[3] + '"' : ' disabled') + '>' + icon(t[2], 'icon-lg text-teal') +
+            '<span><strong class="font-display">' + t[0] + '</strong><br><span class="text-sm text-muted">' + t[1] + '</span></span></button>';
+        }).join('') + '</div></div>';
+        container.querySelectorAll('[data-go]').forEach(function (el) {
+          el.addEventListener('click', function () { navigate(el.getAttribute('data-go')); });
+        });
+      }
+
+      function renderMenuPage(container) {
+        renderTiles(container, 'Klinik Pratama Rahayu', [
+          ['Admin', 'Administrasi &amp; registrasi', 'users', 'registrasi'],
+          ['Patient Progress', 'Progress pasien', 'history', 'progress'],
+          ['Waiting Room', 'Layar antrean pasien', 'monitor', 'layar-antrean'],
+          ['POS', 'Belum tersedia', 'clipboard', ''],
+          ['Pelayanan', 'Panggil &amp; layani antrean', 'stethoscope', 'antrean'],
+          ['Dashboard', 'Laporan &amp; ringkasan', 'dashboard', 'dashboard']
+        ]);
+      }
+
+      function renderChoicePage(container) {
+        renderTiles(container, 'Pilihan Registrasi', [
+          ['Registrasi Pasien', 'Daftarkan pasien baru atau lama', 'user-plus', 'pendaftaran'],
+          ['Check-In', 'Untuk pasien yang sudah mendaftar online', 'user-check', 'checkin']
+        ]);
+      }
+
+      function renderVisitBoard(container, checkinOnly) {
+        container.innerHTML = '<div class="card card-pad stack-md"><h1 class="page-title">' + (checkinOnly ? 'Check-In Hari Ini' : 'Patient Progress Hari Ini') + '</h1><div id="vb-msg" class="text-sm" role="status"></div><div id="vb-body" style="overflow-x:auto;">Memuat...</div></div>';
+        var body = container.querySelector('#vb-body'), msg = container.querySelector('#vb-msg');
+        function load() {
+          apiRequest('/pendaftaran/hari-ini').then(function (res) {
+            var rows = (res.pendaftaran || []).filter(function (v) { return !checkinOnly || (v.waktu_checkin === null && v.status === 'menunggu'); });
+            body.innerHTML = rows.length ? '<table class="w-full text-sm" style="min-width:36rem;text-align:left;"><thead><tr><th>Antrean</th><th>Pasien</th><th>Penjamin</th><th>Check-in</th><th>Status</th></tr></thead><tbody>' + rows.map(function (v) {
+              return '<tr><td class="font-mono">' + escapeHtml(v.nomor_antrean) + '</td><td>' + escapeHtml(v.nama_pasien) + '</td><td>' + renderPenjaminBadge(v.jenis_penjamin) + '</td><td>' +
+                (v.waktu_checkin === null ? (v.status === 'menunggu' ? '<button type="button" class="btn btn-primary btn-xs" data-in="' + v.id + '">Check-In</button>' : '-') : 'Sudah') +
+                '</td><td>' + renderQueueStatusBadge(v.status) + '</td></tr>';
+            }).join('') + '</tbody></table>' : '<p class="text-muted">' + (checkinOnly ? 'Tidak ada pasien yang menunggu check-in.' : 'Belum ada kunjungan hari ini.') + '</p>';
+            body.querySelectorAll('[data-in]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                btn.disabled = true;
+                apiRequest('/antrean/checkin', { method: 'POST', body: { id: Number(btn.getAttribute('data-in')) } })
+                  .then(function () { msg.textContent = 'Check-in berhasil.'; load(); })
+                  .catch(function (e) { btn.disabled = false; msg.textContent = e.message; });
+              });
+            });
+          }).catch(function (e) { body.textContent = e.message; });
+        }
+        load();
+        registerInterval(load, 10000);
+      }
+
       function renderShell(root) {
         var todayFormatted = formatIndonesianDayDate(getTodayClinicDate());
         root.innerHTML =
@@ -4445,6 +4515,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
 
         switch (state.route) {
+          case 'menu': renderMenuPage(container); break;
+          case 'registrasi': renderChoicePage(container); break;
+          case 'checkin': renderVisitBoard(container, true); break;
+          case 'progress': renderVisitBoard(container, false); break;
           case 'dashboard': renderDashboardPage(container); break;
           case 'pendaftaran': renderRegistrationPage(container, 'baru'); break;
           case 'pendaftaran-lama': renderRegistrationPage(container, 'lama'); break;

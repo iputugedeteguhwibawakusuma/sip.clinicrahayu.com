@@ -85,6 +85,16 @@ for (const pen of ['umum', 'bpjs']) {
     assert.equal(await status(call('POST', '/pendaftaran/pasien-baru', pasienUji, masuk)), harap, `${pen} ${h}:${m}`);
   }
 }
+// check-in: pasien online tidak bisa dipanggil sebelum check-in
+setJam(13, 0);
+const ci = (await call('POST', '/auth/login', { username: 'admin', password: 'rahasia1' })).token as string;
+const dbx = JSON.parse(store['sip_klinik_rahayu_db_v1']);
+const tunggu = dbx.kunjungan.find((v: { status: string; tanggal_kunjungan: string }) => v.status === 'menunggu' && v.tanggal_kunjungan === tg);
+tunggu.waktu_checkin = null;
+store['sip_klinik_rahayu_db_v1'] = JSON.stringify(dbx);
+assert.equal(await status(call('POST', `/antrean/${tunggu.id}/panggil`, undefined, ci)), 409);
+assert.equal(await status(call('POST', '/antrean/checkin', { id: tunggu.id }, ci)), 200);
+assert.equal(await status(call('POST', `/antrean/${tunggu.id}/panggil`, undefined, ci)), 200);
 globalThis.Date = Asli;
 
 // data lama dimigrasikan ke jam baru

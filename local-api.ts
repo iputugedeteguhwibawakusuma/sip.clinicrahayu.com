@@ -222,7 +222,7 @@ function createVisit(db: Database, pasien: Pasien, b: Body, jenis: JenisPasien):
     urutan_harian: c.urut, urutan_poli: c.urutPoli, no_kunjungan: noKunjungan(tgl, c.urut),
     nomor_antrean: `${poli!.kode}-${pad(c.urutPoli, 3)}`, jenis_pasien: jenis, jenis_penjamin: pen,
     no_bpjs: pen === 'bpjs' ? bpjs : null, no_rujukan: pen === 'bpjs' ? ruj : null,
-    sumber: 'loket', status: 'menunggu', waktu_dipanggil: null, waktu_selesai: null, created_at: nowStamp(),
+    sumber: 'loket', status: 'menunggu', waktu_checkin: nowStamp(), waktu_dipanggil: null, waktu_selesai: null, created_at: nowStamp(),
   };
   db.kunjungan.push(v);
   return enrich(db, v);
@@ -244,6 +244,7 @@ function checkPasien(db: Database, b: Body, selfId: number): IdentitasPasien {
 /* ---------- antrean ---------- */
 type AksiAntrean = 'panggil' | 'panggil-ulang' | 'selesai' | 'kembalikan';
 function queueAction(db: Database, id: unknown, action: AksiAntrean): ApiResult {
+  if (action === 'panggil' && find(db.kunjungan, id)?.waktu_checkin === null) fail(409, 'Pasien belum check-in.');
   const v = find(db.kunjungan, id);
   if (!v) return fail(404, 'Data antrean tidak ditemukan.');
   if (action === 'panggil') {
@@ -392,6 +393,7 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
       if (tgl > isoDate(max)) fail(400, `Pendaftaran online paling jauh ${MAX_HARI_DAFTAR} hari ke depan.`);
       const v = createVisit(db, pasien, b, db.kunjungan.some((x) => x.pasien_id === pasien.id) ? 'lama' : 'baru');
       find(db.kunjungan, v.id)!.sumber = v.sumber = 'online';
+      find(db.kunjungan, v.id)!.waktu_checkin = v.waktu_checkin = null;
       save(db);
       return { pendaftaran: v };
     }
@@ -549,9 +551,19 @@ export async function handle(method: HttpMethod, rawPath: string, body?: Body | 
       jumlah_menunggu: count(items, 'menunggu'), jumlah_selesai: count(items, 'selesai'), sedang_dipanggil: act,
     };
   }
+  if (path === '/antrean/checkin' && method === 'POST') {
+    const cv = find(db.kunjungan, b.id);
+    if (!cv) return fail(404, 'Data pendaftaran tidak ditemukan.');
+    if (cv.tanggal_kunjungan !== today() || cv.status !== 'menunggu' || cv.waktu_checkin !== null) {
+      fail(409, 'Pendaftaran ini tidak memerlukan atau tidak dapat check-in.');
+    }
+    cv.waktu_checkin = nowStamp();
+    save(db);
+    return { pendaftaran: enrich(db, cv) };
+  }
   if (path === '/antrean/panggil' && method === 'POST') {
     const nx = db.kunjungan
-      .filter((v) => v.poliklinik_id === Number(b.poliklinik_id) && v.tanggal_kunjungan === (b.tanggal || today()) && v.status === 'menunggu')
+      .filter((v) => v.poliklinik_id === Number(b.poliklinik_id) && v.tanggal_kunjungan === (b.tanggal || today()) && v.status === 'menunggu' && v.waktu_checkin !== null)
       .sort(byPoli)[0];
     if (!nx) return fail(404, 'Tidak ada antrean yang sedang menunggu.');
     const r = queueAction(db, nx.id, 'panggil');
