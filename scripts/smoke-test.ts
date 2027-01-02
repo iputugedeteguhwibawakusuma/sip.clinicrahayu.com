@@ -46,7 +46,7 @@ assert.equal(await status(call('GET', '/users', undefined, 'token-palsu')), 401)
 // jadwal contoh tersedia setiap hari (termasuk Minggu)
 const minggu = new Date(); while (minggu.getDay() !== 0 || minggu <= new Date()) minggu.setDate(minggu.getDate() + 1);
 const prakMinggu = (await call('GET', `/master/dokter-praktik?poliklinik_id=2&tanggal=${iso(minggu)}`, undefined, t)).dokter as unknown[];
-assert.equal(prakMinggu.length, 1);
+assert.equal(prakMinggu.length, 2);
 
 // pembatas percobaan login: 5 kali gagal -> 429
 for (let i = 0; i < 5; i++) await status(call('POST', '/auth/login', { username: 'petugas', password: 'salah' }));
@@ -67,7 +67,7 @@ assert.equal(await status(call('POST', '/public/pasien/batal', { id: 1 }, pk)), 
 assert.equal(await status(call('POST', '/public/pasien/batal', { id: reg2.id }, pk)), 200);
 
 // jam praktik 14.00–21.30, berlaku untuk umum dan BPJS
-assert.equal(await status(call('POST', '/jadwal', { dokter_id: 1, hari: 1, jam_mulai: '08:00', jam_selesai: '14:00' }, t)), 400);
+assert.equal(await status(call('POST', '/jadwal', { dokter_id: 1, hari: 1, jam_mulai: '07:00', jam_selesai: '14:00' }, t)), 400);
 const Asli = Date;
 const setJam = (h: number, m: number) => {
   const tetap = new Asli(senin); tetap.setHours(h, m, 0, 0);
@@ -95,15 +95,24 @@ store['sip_klinik_rahayu_db_v1'] = JSON.stringify(dbx);
 assert.equal(await status(call('POST', `/antrean/${tunggu.id}/panggil`, undefined, ci)), 409);
 assert.equal(await status(call('POST', '/antrean/checkin', { id: tunggu.id }, ci)), 200);
 assert.equal(await status(call('POST', `/antrean/${tunggu.id}/panggil`, undefined, ci)), 200);
+// sesi pagi tertutup setelah 14.00; sesi sore masih bisa dipilih
+for (const [i, pen] of ['umum', 'bpjs'].entries()) {
+  setJam(15, 0);
+  const s = (await call('POST', '/auth/login', { username: 'admin', password: 'rahasia1' })).token as string;
+  const p = { ...body, nik: `320101010101002${i}`, jenis_penjamin: pen };
+  assert.equal(await status(call('POST', '/pendaftaran/pasien-baru', { ...p, jam_mulai: '08:00' }, s)), 400);
+  const ok = (await call('POST', '/pendaftaran/pasien-baru', { ...p, jam_mulai: '14:00' }, s)).pendaftaran as { dokter_nama: string };
+  assert.match(ok.dokter_nama, /14:00–21:30/);
+}
 globalThis.Date = Asli;
 
 // data lama dimigrasikan ke jam baru
 const lama = JSON.parse(store['sip_klinik_rahayu_db_v1']);
-delete lama.jam_versi; lama.jadwal[0].jam_mulai = '08:00'; lama.jadwal[0].jam_selesai = '14:00';
+lama.jam_versi = 1; lama.jadwal = [{ id: 1, dokter_id: 1, hari: 1, jam_mulai: '14:00', jam_selesai: '21:30' }];
 store['sip_klinik_rahayu_db_v1'] = JSON.stringify(lama);
 await call('GET', '/auth/setup-status');
-const baru = JSON.parse(store['sip_klinik_rahayu_db_v1']).jadwal[0];
-assert.deepEqual([baru.jam_mulai, baru.jam_selesai], ['14:00', '21:30']);
+const baru = JSON.parse(store['sip_klinik_rahayu_db_v1']).jadwal as { jam_mulai: string }[];
+assert.deepEqual(baru.map((j) => j.jam_mulai), ['08:00', '14:00']);
 
 // data rusak tidak ditimpa diam-diam
 store['sip_klinik_rahayu_db_v1'] = '{rusak';

@@ -2142,8 +2142,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         });
         var MAX_HARI_DAFTAR = 14;
         var DB_KEY = "sip_klinik_rahayu_db_v1";
-        var JAM_BUKA = "14:00";
-        var JAM_TUTUP = "21:30";
+        var SESI = [["08:00", "14:00"], ["14:00", "21:30"]];
         var ApiError = class extends Error {
           constructor(message, status) {
             super(message);
@@ -2185,7 +2184,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         function seed() {
           const db = {
             v: 1,
-            jam_versi: 1,
+            jam_versi: 2,
             seq: { user: 0, poli: 0, dokter: 0, jadwal: 0, pasien: 0, kunjungan: 0 },
             users: [],
             sessions: {},
@@ -2202,7 +2201,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             const d = { id: nextId(db, "dokter"), poliklinik_id: poli, nama, no_telepon: "", aktif: 1 };
             db.dokter.push(d);
             for (let hari = 1; hari <= 7; hari++) {
-              db.jadwal.push({ id: nextId(db, "jadwal"), dokter_id: d.id, hari, jam_mulai: JAM_BUKA, jam_selesai: JAM_TUTUP });
+              SESI.forEach(([jam_mulai, jam_selesai]) => db.jadwal.push({ id: nextId(db, "jadwal"), dokter_id: d.id, hari, jam_mulai, jam_selesai }));
             }
           });
           return db;
@@ -2227,12 +2226,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             try {
               const db2 = JSON.parse(raw);
               if (db2 && db2.v === 1 && Array.isArray(db2.users) && Array.isArray(db2.kunjungan)) {
-                if (!db2.jam_versi) {
-                  db2.jadwal.forEach((j) => {
-                    j.jam_mulai = JAM_BUKA;
-                    j.jam_selesai = JAM_TUTUP;
-                  });
-                  db2.jam_versi = 1;
+                if (db2.jam_versi !== 2) {
+                  const hariDokter = new Map(db2.jadwal.map((j) => [`${j.dokter_id}-${j.hari}`, j]));
+                  db2.jadwal = [];
+                  hariDokter.forEach(({ dokter_id, hari }) => SESI.forEach(([jam_mulai, jam_selesai]) => db2.jadwal.push({ id: nextId(db2, "jadwal"), dokter_id, hari, jam_mulai, jam_selesai })));
+                  db2.jam_versi = 2;
                   save(db2);
                 }
                 return db2;
@@ -2298,7 +2296,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             jenis_kelamin: p == null ? void 0 : p.jenis_kelamin,
             poliklinik_kode: po == null ? void 0 : po.kode,
             poliklinik_nama: po == null ? void 0 : po.nama,
-            dokter_nama: d == null ? void 0 : d.nama
+            dokter_nama: (d == null ? void 0 : d.nama) + (v.sesi ? ` · sesi ${v.sesi}` : "")
           };
         }
         function counters(db, tgl, poliId) {
@@ -2348,9 +2346,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           const hari = isoWeekday(tgl);
           const jadwal = db.jadwal.filter((j) => j.dokter_id === dok.id && j.hari === hari);
           if (!jadwal.length) fail(400, "Dokter tidak memiliki jadwal praktik pada tanggal tersebut.");
-          if (tgl === today() && !jadwal.some((j) => j.jam_selesai > nowStamp().slice(11, 16))) {
-            fail(400, "Jam praktik dokter hari ini sudah berakhir. Pilih tanggal lain.");
-          }
+          const jam = tgl === today() ? nowStamp().slice(11, 16) : "00:00";
+          const buka = jadwal.filter((j) => j.jam_selesai > jam).sort((a, c2) => a.jam_mulai < c2.jam_mulai ? -1 : 1);
+          if (!buka.length) fail(400, "Jam praktik dokter hari ini sudah berakhir. Pilih tanggal lain.");
+          const sesi = b.jam_mulai ? buka.find((j) => j.jam_mulai === b.jam_mulai) : buka[0];
+          if (!sesi) fail(400, "Sesi praktik yang dipilih sudah berakhir atau tidak tersedia.");
           const pen = b.jenis_penjamin === "bpjs" ? "bpjs" : "umum";
           const bpjs = str(b.no_bpjs), ruj = str(b.no_rujukan);
           if (pen === "bpjs") {
@@ -2377,6 +2377,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             no_bpjs: pen === "bpjs" ? bpjs : null,
             no_rujukan: pen === "bpjs" ? ruj : null,
             sumber: "loket",
+            sesi: `${sesi.jam_mulai}–${sesi.jam_selesai}`,
             status: "menunggu",
             waktu_checkin: nowStamp(),
             waktu_dipanggil: null,
@@ -2606,10 +2607,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           }
           if (path === "/public/dokter-praktik" || path === "/master/dokter-praktik") {
             const hr = validDate(q.tanggal) ? isoWeekday(q.tanggal) : null;
-            const dokter = !hr ? [] : db.dokter.filter((d) => d.aktif === 1 && d.poliklinik_id === Number(q.poliklinik_id)).map((d) => {
-              const j = db.jadwal.filter((x) => x.dokter_id === d.id && x.hari === hr).sort((a, c) => a.jam_mulai < c.jam_mulai ? -1 : 1)[0];
-              return j ? { id: d.id, nama: d.nama, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai } : null;
-            }).filter((x) => x !== null);
+            const jam = q.tanggal === today() ? nowStamp().slice(11, 16) : "00:00";
+            const dokter = !hr ? [] : db.dokter.filter((d) => d.aktif === 1 && d.poliklinik_id === Number(q.poliklinik_id)).flatMap((d) => db.jadwal.filter((x) => x.dokter_id === d.id && x.hari === hr && x.jam_selesai > jam).sort((a, c) => a.jam_mulai < c.jam_mulai ? -1 : 1).map((j) => ({ id: d.id, nama: d.nama, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai })));
             return { dokter, hari: hr };
           }
           const user = sessionUser(db, token);
@@ -2922,8 +2921,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             if (!/^\d{2}:\d{2}$/.test(b.jam_mulai || "") || !/^\d{2}:\d{2}$/.test(b.jam_selesai || "") || b.jam_selesai <= b.jam_mulai) {
               fail(400, "Jam selesai harus lebih besar dari jam mulai.");
             }
-            if (b.jam_mulai < JAM_BUKA || b.jam_selesai > JAM_TUTUP) {
-              fail(400, "Jam praktik harus di antara 14.00 dan 21.30.");
+            if (!SESI.some(([m2, n]) => b.jam_mulai >= m2 && b.jam_selesai <= n)) {
+              fail(400, "Jam praktik harus di dalam sesi 08.00–14.00 atau 14.00–21.30.");
             }
             const jd = { dokter_id: Number(b.dokter_id), hari, jam_mulai: String(b.jam_mulai), jam_selesai: String(b.jam_selesai) };
             if (ej) Object.assign(ej, jd);
@@ -5014,7 +5013,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           } else {
             sel.disabled = false;
             sel.innerHTML = regState.dokterList.map(function (d) {
-              return '<option value="' + d.id + '"' + (String(d.id) === String(regState.dokterId) ? ' selected' : '') + '>' +
+              return '<option value="' + d.id + '|' + d.jam_mulai + '"' + (d.id + '|' + d.jam_mulai === regState.dokterId ? ' selected' : '') + '>' +
                 escapeHtml(d.nama) + ' (' + escapeHtml(d.jam_mulai) + '–' + escapeHtml(d.jam_selesai) + ')' +
               '</option>';
             }).join('');
@@ -5045,7 +5044,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
               regState.loadingDokter = false;
               regState.dokterList = res.dokter || [];
               regState.hariPraktik = res.hari || null;
-              regState.dokterId = regState.dokterList.length > 0 ? String(regState.dokterList[0].id) : '';
+              regState.dokterId = regState.dokterList.length > 0 ? regState.dokterList[0].id + '|' + regState.dokterList[0].jam_mulai : '';
               updateDoctorSelectUI(selectId, labelId, helperId, submitBtnId);
             })
             .catch(function () {
@@ -5288,7 +5287,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                 no_telepon: document.getElementById('baru-telp').value,
                 alamat: document.getElementById('baru-alamat').value,
                 poliklinik_id: Number(regState.poliklinikId),
-                dokter_id: Number(regState.dokterId),
+                dokter_id: Number(regState.dokterId.split('|')[0]),
+                jam_mulai: regState.dokterId.split('|')[1],
                 tanggal_kunjungan: regState.tanggalKunjungan,
                 jenis_penjamin: regState.jenisPenjamin,
                 no_bpjs: regState.jenisPenjamin === 'bpjs' ? regState.noBpjs.trim() : undefined,
@@ -5498,7 +5498,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
               body: {
                 pasien_id: regState.selectedPasien.id,
                 poliklinik_id: Number(regState.poliklinikId),
-                dokter_id: Number(regState.dokterId),
+                dokter_id: Number(regState.dokterId.split('|')[0]),
+                jam_mulai: regState.dokterId.split('|')[1],
                 tanggal_kunjungan: regState.tanggalKunjungan,
                 jenis_penjamin: regState.jenisPenjamin,
                 no_bpjs: regState.jenisPenjamin === 'bpjs' ? regState.noBpjs.trim() : undefined,
@@ -7252,8 +7253,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
                   '<div class="form-group"><label class="form-label" for="jdm-dokter">Dokter <span class="req">*</span></label><select id="jdm-dokter" required class="form-select">' + dokOpts + '</select></div>' +
                   '<div class="form-group"><label class="form-label" for="jdm-hari">Hari Praktik <span class="req">*</span></label><select id="jdm-hari" required class="form-select">' + hariOpts + '</select></div>' +
                   '<div class="grid-2">' +
-                    '<div class="form-group"><label class="form-label" for="jdm-mulai">Jam Mulai <span class="req">*</span></label><input id="jdm-mulai" type="time" min="14:00" max="21:30" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_mulai : '14:00') + '" /></div>' +
-                    '<div class="form-group"><label class="form-label" for="jdm-selesai">Jam Selesai <span class="req">*</span></label><input id="jdm-selesai" type="time" min="14:00" max="21:30" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_selesai : '21:30') + '" /></div>' +
+                    '<div class="form-group"><label class="form-label" for="jdm-mulai">Jam Mulai <span class="req">*</span></label><input id="jdm-mulai" type="time" min="08:00" max="21:30" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_mulai : '08:00') + '" /></div>' +
+                    '<div class="form-group"><label class="form-label" for="jdm-selesai">Jam Selesai <span class="req">*</span></label><input id="jdm-selesai" type="time" min="08:00" max="21:30" required class="form-input font-mono" value="' + escapeHtml(editing ? editing.jam_selesai : '14:00') + '" /></div>' +
                   '</div>' +
                   '<div class="flex justify-end gap-2" style="padding-top:0.75rem;border-top:1px solid var(--slate-200);">' +
                     '<button type="button" id="jdm-cancel" class="btn btn-secondary btn-sm">Batal</button>' +
@@ -7603,7 +7604,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           }).catch(function (e) { say(e.message); });
           f.poliklinik_id.onchange = f.tanggal_kunjungan.onchange = function () {
             api('/public/dokter-praktik?poliklinik_id=' + f.poliklinik_id.value + '&tanggal=' + f.tanggal_kunjungan.value).then(function (r) {
-              f.dokter_id.innerHTML = r.dokter.length ? r.dokter.map(function (d) { return option(d.id, d.nama + ' (' + d.jam_mulai + '–' + d.jam_selesai + ')'); }).join('')
+              f.dokter_id.innerHTML = r.dokter.length ? r.dokter.map(function (d) { return option(d.id + '|' + d.jam_mulai, d.nama + ' (' + d.jam_mulai + '–' + d.jam_selesai + ')'); }).join('')
                 : option('', 'Tidak ada dokter pada tanggal ini');
             }).catch(function (e) { say(e.message); });
           };
@@ -7611,6 +7612,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             ev.preventDefault();
             var data = values(form), btn = form.querySelector('[type="submit"]');
             btn.disabled = true; say('');
+            var pilih = String(data.dokter_id).split('|'); data.dokter_id = pilih[0]; data.jam_mulai = pilih[1];
             api('/public/pasien/daftar', data).then(function (r) {
               show('antrean');
               say('Pendaftaran berhasil. Nomor antrean Anda ' + r.pendaftaran.nomor_antrean + '.', true);
